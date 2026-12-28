@@ -6,7 +6,7 @@ struct Scope {
     let step: Int
     /// The build that this belongs to, or nil if it always counts.
     let build: Int?
-    let animation: Int?
+    let animation: Animation?
 }
 
 /// Moments between two screens, for checks that ask for them with `pump`. A virtual clock stands still until a check
@@ -74,12 +74,12 @@ struct Scope {
     func around(_ tree: ViewTree, _ construct: () -> Void) {
         build += 1
         (animations, transaction, pending) = ([], pending ?? Transaction(), nil)
-        let before = hasScreen ? json(tree.shownNodes) : ""
+        let before = hasScreen ? json(tree.shownNodes, .before) : ""
         let outside = index(transaction.animation)
         construct()
         defer { hasScreen = true }
         guard hasScreen, !animations.isEmpty || !updates.isEmpty else { return }
-        let after = json(tree.shownNodes)
+        let after = json(tree.shownNodes, .after)
         guard before != after else { return }
         if updates.count == 32 { updates.remove(at: updates.firstIndex(where: isOver) ?? 0) }
         updates.append(Update(before: before, after: after, build: build, start: Self.clock, animations: animations, outside: outside))
@@ -110,7 +110,8 @@ struct Scope {
     private func apply(_ change: (inout Transaction) -> Void, always: Bool, _ content: () -> [Node]) -> [Node] {
         let outer = transaction
         change(&transaction)
-        let animation = index(transaction.animation)
+        let animation = transaction.animation
+        _ = index(animation)
         var nodes = content()
         transaction = outer
         for i in nodes.indices { nodes[i].scopes.append(Scope(step: nodes[i].steps.count, build: always ? nil : build, animation: animation)) }
@@ -196,8 +197,10 @@ struct Scope {
 
     // MARK: The trace
 
-    private func json(_ nodes: [Node]) -> String {
-        Self.detail = { node in MainActor.assumeIsolated { self.detail(of: node) } }
+    private enum Side { case before, after, now }
+
+    private func json(_ nodes: [Node], _ side: Side) -> String {
+        Self.detail = { node in MainActor.assumeIsolated { self.detail(of: node, side) } }
         defer { Self.detail = nil }
         return Node.text(of: nodes)
     }
@@ -213,18 +216,20 @@ struct Scope {
             return "{\"build\":\(update.build),\"springs\":[\(springs)],\"outside\":\(update.outside.map(String.init) ?? "null"),\"parts\":[\(parts)],"
                 + "\"before\":\(update.before),\"after\":\(update.after)}"
         }
-        return "{\"now\":\(json(nodes)),\"updates\":[\(list.joined(separator: ","))]}"
+        return "{\"now\":\(json(nodes, .now)),\"updates\":[\(list.joined(separator: ","))]}"
     }
 
-    func detail(of node: Node) -> String {
+    /// Only the new screen says which animations apply. A view that was not built again still has those of an earlier change.
+    private func detail(of node: Node, _ side: Side) -> String {
         var text = ""
         if let place = node.place { text += ",\"id\":[\(place[0]),\(place[1])]" }
-        if !node.scopes.isEmpty {
-            text += ",\"scopes\":[" + node.scopes.map { scope in
-                "[\(scope.step),\(scope.build.map(String.init) ?? "null"),\(scope.animation.map(String.init) ?? "null")]"
+        let scopes = side == .after ? node.scopes.filter { $0.build == nil || $0.build == build } : []
+        if !scopes.isEmpty {
+            text += ",\"scopes\":[" + scopes.map { scope in
+                "[\(scope.step),\(scope.build.map(String.init) ?? "null"),\(index(scope.animation).map(String.init) ?? "null")]"
             }.joined(separator: ",") + "]"
         }
-        if let transit = node.transit {
+        if side != .now, let transit = node.transit {
             func looks(_ looks: [String]) -> String { "[" + looks.joined(separator: ",") + "]" }
             func number(_ animation: Animation?) -> String { index(animation).map(String.init) ?? "null" }
             text += ",\"transit\":[\(looks(transit.arrival)),\(looks(transit.departure)),"

@@ -350,7 +350,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`lineLimit`, `multilineTextAlignment`, `minimumScaleFactor`, `lineSpacing`, `truncationMode`, `textCase`, `underline`, `kerning`, `Text + Text`](#text-and-progress) | `allowsTightening` has no effect. No text inside interpolations, dates or timers. |
 | [Markdown in string literals](#markdown-in-string-literals) | Bold, italic, code, strikethrough, links and entities. Links can't be opened. |
 | [`ProgressView`](#text-and-progress) | Bar and spinner. No movement, own styles or timer intervals. |
-| [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Partial: every change jumps to its final screen. No `matchedGeometryEffect`, `TimelineView`, keyframes or symbol effects. |
+| [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Checks that [`pump`](#animation) see the moments in between. Others go straight to the final screen. The live preview doesn't move yet. No `matchedGeometryEffect`, `TimelineView`, keyframes or symbol effects. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbols draw as [open stand-in icons](icons/README.md), not Apple's. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`](#lists-and-forms) | No scrolling, selection, `EditButton` or full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. |
@@ -439,9 +439,19 @@ A cut text keeps its whole title, so `["expect", "..."]` needs all of it. `textC
 
 ### Animation
 
-**Nothing moves.** `withAnimation`, `.animation`, `.transition` and `$value.animation()` compile in their usual forms, and the next screen is the final one. There are no frames in between, so checks can't catch a view halfway. Durations, delays and curves have no effect. An animation with `repeatForever` is drawn in the state it moves to.
+Without `pump`, every change goes straight to its final screen, and a check costs what it did before. The closure after `completion:` runs after the action and the screen it leads to, even if nothing changed. If each end starts another animation, the scenario fails.
 
-The closure after `completion:` runs after the action and the screen it leads to, even if nothing changed. Prints and state then match a recording from iOS 27.2. It doesn't wait for the duration, so work that your app times against an animation can come in another order than on iOS. If each end starts another animation, the scenario fails.
+**`["pump", 250]` moves a clock by 250 milliseconds and shows that moment.** The clock stands still otherwise, so every run gives the same picture. A change keeps its start if `pump` comes before any other action:
+
+```json
+[["tap", "Open"], ["pump", 250], ["expect", "25 %"], ["pump", 750], ["expect", "100 %"]]
+```
+
+The trace, the picture and the offline replay show the views where they are then. A number in a view that is `Animatable` counts up. Completions run when the clock reaches them, and `onDisappear` runs when a view has left. Any other action ends the animations first, except those with `repeatForever`. `pump` takes 0 to 60000. It works in checks and in `explore`, but not with `--live`, and it moves no other clock, such as that of `Task.sleep`.
+
+**What matches iOS 27.2:** the linear, ease, timing and spring curves; position, size, offset, padding, alignment, scale and rotation; rows that move; the usual transitions; and a second change that interrupts the first. These follow recordings of animations that stand still part of the way.
+
+**What is not checked against Apple:** colors, opacity, trim and corners halfway; the picture of a text that changes, which fades from the old to the new here; the frames of a list's cards; and a spring that interrupts another animation. `contentTransition` has no effect. A repeated animation starts each round without the one frame of pause that iOS adds. Springs end when a way of 50 points would.
 
 ### Markdown in string literals
 

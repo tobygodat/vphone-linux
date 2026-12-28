@@ -22,6 +22,7 @@ struct Root: View {
     @State private var isShown = false
     @State private var short = false
     @State private var ends = 0
+    @State private var gone = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button("Go") { withAnimation(.linear(duration: 1)) { on.toggle() } completion: { ends += 1 } }
@@ -29,7 +30,7 @@ struct Root: View {
             Button("Show") { withAnimation(.linear(duration: 1)) { isShown.toggle() } }
             Button("Cut") { withAnimation(.linear(duration: 1)) { short.toggle() } }
             Button("Jump") { on.toggle() }
-            Text("ends \\(ends)")
+            Text("ends \\(ends), gone \\(gone)")
             Counter(value: on ? 100 : 0)
             Text("box").frame(width: on ? 200 : 100, height: 20).offset(x: on ? 80 : 0)
             Text("late").offset(x: on ? 80 : 0).animation(.linear(duration: 1).delay(0.5), value: on)
@@ -38,10 +39,13 @@ struct Root: View {
             Rectangle().trim(from: 0, to: on ? 1 : 0.5).fill(on ? Color(red: 1, green: 0, blue: 0) : Color(red: 0, green: 0, blue: 1))
                 .frame(width: 30, height: 30)
             Counter(name: "beat", value: beats ? 10 : 0).animation(.linear(duration: 1).repeatForever(), value: beats)
+            Counter(name: "usual", value: beats ? 10000 : 0).animation(.default, value: beats)
+            Counter(name: "bouncy", value: beats ? 10000 : 0).animation(.bouncy, value: beats)
             ZStack(alignment: .leading) {
                 Text("floor")
                 if isShown {
                     Text("guest").frame(width: 100).transition(.asymmetric(insertion: .move(edge: .leading), removal: .opacity))
+                        .onDisappear { gone += 1 }
                 }
             }
             List { ForEach(short ? [1, 3] : [1, 2, 3], id: \\.self) { Text("row \\($0)") } }.frame(height: 220)
@@ -56,13 +60,19 @@ struct Counter: View, Animatable {
 }
 """
 CHECKS = {
-    "way": [["tap", "Go"], ["expect", "count 0"], ["pump", 250], ["expect", "count 25"], ["pump", 500], ["expect", "count 75"], ["expect", "ends 0"],
-            ["pump", 250], ["expect", "count 100"], ["expect", "ends 1"]],
-    "instant": [["tap", "Go"], ["expect", "count 100"], ["expect", "ends 1"]],
+    "way": [["tap", "Go"], ["expect", "count 0"], ["pump", 250], ["expect", "count 25"], ["pump", 500], ["expect", "count 75"], ["expect", "ends 0, gone 0"],
+            ["pump", 250], ["expect", "count 100"], ["expect", "ends 1, gone 0"]],
+    "instant": [["tap", "Go"], ["expect", "count 100"], ["expect", "ends 1, gone 0"]],
     "rest": [["tap", "Go"], ["pump", 100], ["tap", "Beat"], ["expect", "count 100"]],
     "back": [["tap", "Go"], ["pump", 500], ["tap", "Jump"], ["expect", "count 0"]],
     "beat": [["tap", "Beat"], ["pump", 300], ["expect", "beat 3"], ["pump", 1000], ["expect", "beat 7"], ["pump", 1000], ["expect", "beat 3"]],
-    "come": [["tap", "Show"], ["pump", 250], ["expect", "guest"], ["pump", 1000], ["tap", "Show"], ["pump", 250], ["absent", "guest"]],
+    "come": [["tap", "Show"], ["pump", 250], ["expect", "guest"], ["pump", 1000], ["tap", "Show"], ["pump", 250], ["absent", "guest"],
+             ["expect", "ends 0, gone 0"], ["pump", 750], ["expect", "ends 0, gone 1"]],
+    "again": [["tap", "Go"], ["pump", 500], ["tap", "Go"], ["expect", "count 50"], ["pump", 250], ["expect", "count 56"],
+              ["pump", 500], ["expect", "count 25"], ["pump", 250], ["expect", "count 0"]],
+    # The numbers of iOS 27.2, from a recording of the animations' own `animate`.
+    "springs": [["tap", "Beat"], ["pump", 100], ["expect", "usual 3708"], ["expect", "bouncy 4387"],
+                ["pump", 100], ["expect", "usual 7213"], ["expect", "bouncy 8805"], ["pump", 200], ["expect", "usual 9574"], ["expect", "bouncy 10360"]],
     "list": [["tap", "Cut"], ["pump", 500], ["expect", "row 3"]],
 }
 
@@ -102,7 +112,7 @@ class SwiftMotion(unittest.TestCase):
         self.assertAlmostEqual(late, 0, delta=0.1)
         self.assertAlmostEqual(quick, 40, delta=0.1)
         self.assertAlmostEqual(still, 0, delta=0.1)
-        self.assertIn("#4000bf", motion.draw(frames[3]["motion"]))
+        self.assertIn("#5147d2", motion.draw(frames[3]["motion"]))
 
     def test_without_pump_nothing_is_between(self):
         for frame in self.frames("instant").values():
