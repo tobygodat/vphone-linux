@@ -439,6 +439,12 @@ import Foundation
             image = uiImage.isSystemSymbol ?"""),
     ("Sources/SwiftUIWebCore/Layout/StackLayout.swift", "            p[axis] = size[axis]\n",
      "            if proposal[axis] != nil { p[axis] = size[axis] }\n"),
+    ("Sources/SwiftUIWebCore/Layout/StackLayout.swift",
+     "    @MainActor private func place(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews) {\n",
+     """\
+    @MainActor private func place(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews) {
+        let proposal = ProposedViewSize(width: proposal.width ?? bounds.width, height: proposal.height ?? bounds.height)
+"""),
     ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", """\
             cairo_set_source_surface(context, surface, 0, 0)
             cairo_paint(context)
