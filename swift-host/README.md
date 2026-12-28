@@ -877,7 +877,7 @@ The host matches children by view type, builder position and conditional branch.
 
 ### What redraws
 
-As in SwiftUI, a view's `body` runs again only when something it depends on changes: With `.equatable()`, only `==` decides, and until it finds a difference the view keeps the values and closures it had.
+As in SwiftUI, a view's `body` runs again only when something it depends on changes:
 
 | The body | Runs again when |
 | --- | --- |
@@ -889,6 +889,8 @@ As in SwiftUI, a view's `body` runs again only when something it depends on chan
 | belongs to a view with `@EnvironmentObject` | the object sends `objectWillChange`, or a view further out passes another object |
 | belongs to a view with `@AppStorage` or `@SceneStorage` | its parent ran again, or the stored value changes, also through `UserDefaults` itself |
 | belongs to a child view | its parent ran again and passed different values. `Equatable` values are compared with `==`, other structs field by field, classes by identity, and closures count as different unless they are the same one. Another first value for its `@State` also counts, although the state keeps its value |
+
+With `.equatable()`, only `==` decides, and until it finds a difference the view keeps the values and closures it had.
 
 The first time two values of a type differ in memory, Apple counts them as different without asking `==`, and so does the host. A child can therefore run once more than its values explain.
 
