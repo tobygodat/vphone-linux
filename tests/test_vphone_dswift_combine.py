@@ -582,6 +582,18 @@ struct Counting: View {
         suite = {"count": [["tap", "Count 1"], ["expect", "Count 2"]]}
         self.run_app("Counting", source, suite, "Model.swift", "--view", "Counting")
 
+    def test_foundation_offers_observable_models(self):
+        model = self.root / "Model.swift"
+        model.write_text("import Foundation\n@Observable final class Model { var count = 1 }\n")
+        source = '''import SwiftUI
+struct Counting: View {
+    @State private var model = Model()
+    var body: some View { Button("Count \\(model.count)") { model.count += 1 } }
+}
+'''
+        suite = {"count": [["tap", "Count 1"], ["expect", "Count 2"]]}
+        self.run_app("Counting", source, suite, "Model.swift", "--view", "Counting")
+
     def test_other_apps_build_only_the_core(self):
         host = str(ROOT / "swift-host")
         sys.path.insert(0, host)
