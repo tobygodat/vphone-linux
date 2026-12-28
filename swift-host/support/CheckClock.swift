@@ -53,7 +53,9 @@ import Foundation
 
     public static func after(_ deadline: DispatchWallTime, on queue: DispatchQueue, item: DispatchWorkItem) {
         guard enabled else { return queue.asyncAfter(wallDeadline: deadline, execute: item) }
-        let nanos = deadline > wall ? wall.rawValue - deadline.rawValue : 0
+        if deadline == .distantFuture { return after(DispatchTime.distantFuture, on: queue, item: item) }
+        let now = wall
+        let nanos = deadline > now ? now.rawValue - deadline.rawValue : 0
         after(dispatch + .nanoseconds(Int(clamping: nanos)), on: queue, item: item)
     }
 
@@ -72,8 +74,7 @@ import Foundation
             return loop.add(timer, forMode: mode)
         }
         timers.withLock {
-            let key = ObjectIdentifier(timer)
-            if registered[key] == nil { registered[key] = Firing(timer) }
+            if !registered.contains(where: { $0.timer === timer }) { registered.append(Firing(timer)) }
         }
     }
 
@@ -97,16 +98,19 @@ import Foundation
     }
 
     private static let timers = NSRecursiveLock()
-    nonisolated(unsafe) private static var registered: [ObjectIdentifier: Firing] = [:]
+    nonisolated(unsafe) private static var registered: [Firing] = []
 
     public static func next() -> Int? {
         timers.withLock {
-            for (key, firing) in registered {
-                let timer = firing.timer
-                if !timer.isValid || timer.fireDate != firing.due {
-                    firing.token.cancel()
-                    registered[key] = timer.isValid ? Firing(timer) : nil
-                }
+            registered.removeAll { firing in
+                guard !firing.timer.isValid else { return false }
+                firing.token.cancel()
+                return true
+            }
+            for i in registered.indices where registered[i].timer.fireDate != registered[i].due {
+                let firing = registered[i]
+                firing.token.cancel()
+                registered[i] = Firing(firing.timer)
             }
         }
         return clock.next(before: .max)

@@ -47,6 +47,11 @@ extension DispatchQueue {
 }
 
 extension Timer {
+    nonisolated convenience init(timeInterval interval: TimeInterval, repeats: Bool,
+                                 block: @Sendable @escaping (Timer) -> Void) {
+        self.init(fire: CheckClock.date, interval: interval, repeats: repeats, block: block)
+    }
+
     @available(*, noasync)
     nonisolated static func scheduledTimer(withTimeInterval interval: TimeInterval, repeats: Bool,
                                            block: @Sendable @escaping (Timer) -> Void) -> Timer {

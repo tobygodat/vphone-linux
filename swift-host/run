@@ -38,7 +38,7 @@ def combine_sources(text):
 def timed_calls(texts, publishers):
     if any(re.search(rb"\bThread\s*\.\s*sleep\b", text) for text in texts):
         return False
-    calls = rb"\bTimer\b|\.\s*(?:sleep|asyncAfter)\b"
+    calls = rb"\bTimer\s*[.(]|\.\s*(?:sleep|asyncAfter|scheduledTimer)\s*\("
     if publishers:
         calls += rb"|\.\s*(?:debounce|throttle|delay|timeout)\b|\.\s*schedule\s*\(\s*after\s*:"
     return any(re.search(calls, text) for text in texts)
@@ -354,7 +354,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         host_flags.extend(["-D", "VPHONE_OBSERVATION"])
     if support.view_locale:
         host_flags.extend(["-D", "VPHONE_VIEW_LOCALE"])
-    if (eventual and not (pooled or flow or hot) and "VPhoneResponses" not in support.modules
+    if (eventual and not (pooled or flow or hot or hot_host) and "VPhoneResponses" not in support.modules
             and timed_calls(texts, len(combine) > 1)):
         host_flags.extend(["-D", "VPHONE_TIMERS"])
         if len(combine) == 1:

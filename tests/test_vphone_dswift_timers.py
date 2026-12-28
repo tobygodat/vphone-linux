@@ -58,6 +58,15 @@ import Combine
             self.events += "W"
         }
     }
+
+    func tiedTimers() {
+        for name in ["1", "2"] {
+            let timer = Timer(timeInterval: 5, repeats: true) { _ in
+                MainActor.assumeIsolated { self.events += name }
+            }
+            RunLoop.main.add(timer, forMode: .default)
+        }
+    }
 }
 
 struct Screen: View {
@@ -67,9 +76,14 @@ struct Screen: View {
         Button("Begin") { watch.begin() }
         Button("Cancel") { watch.task?.cancel() }
         Button("Repeat") { watch.repeatTimer() }
+        Button("Timers") { watch.tiedTimers() }
         Button("Tie") {
+            DispatchQueue.main.asyncAfter(wallDeadline: .distantFuture) { watch.events += "wrong" }
             let deadline = DispatchTime.now() + 5
             DispatchQueue.main.asyncAfter(deadline: deadline) { watch.events += "1" }
+            let item = DispatchWorkItem { watch.events += "wrong" }
+            DispatchQueue.main.asyncAfter(deadline: deadline, execute: item)
+            item.cancel()
             DispatchQueue.main.asyncAfter(deadline: deadline) { watch.events += "2" }
         }
     }
@@ -139,6 +153,10 @@ class CheckClockTests(unittest.TestCase):
     def test_same_deadline_keeps_queue_order(self):
         steps = [["tap", "Tie"], ["eventually", "start12", "5000"]]
         self.assertEqual(self.check(SOURCE, steps, repeat=10), [5000])
+
+    def test_repeating_timers_keep_registration_order(self):
+        steps = [["tap", "Timers"], ["eventually", "start12", "1"], ["eventually", "start121212", "10000"]]
+        self.assertEqual(self.check(SOURCE, steps, repeat=20), [0, 10000])
 
     def test_view_task_without_combine(self):
         steps = [["expect", "start"], ["eventually", "first", "6000"], ["eventually", "second", "12000"]]
