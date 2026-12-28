@@ -54,6 +54,7 @@ class UITests(unit_tests.TestedApp):
 
     def test_a_shop_passes_its_tests(self):
         self.write("ShopTests.swift", (SHOP / "ShopTests.swift").read_text())
+        self.replace("Tea Shop.xcodeproj/project.pbxproj", "SWIFT_VERSION = 5.0", "SWIFT_VERSION = 6.0")
         report, tests = self.run_tests("--tests", UI, status=0)
         self.assertEqual((report["passed"], report["failed"]), (8, 0))
         picture = next(test for test in report["results"] if test["test"] == "testPicture")

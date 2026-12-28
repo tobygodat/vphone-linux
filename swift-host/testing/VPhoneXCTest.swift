@@ -1,7 +1,11 @@
 import XCTest
 
 /// Compiled into each test target. On Apple, both can wait without a limit. Here --timeout ends a test that hangs.
-extension XCTestCase {
+nonisolated open class XCTestCase: XCTestCaseOnLinux {
+    /// Apple's run where their caller does. In XCTest on Linux they leave it, and Swift 6 refuses super.setUp() on the main actor.
+    nonisolated(nonsending) open override func setUp() async throws {}
+    nonisolated(nonsending) open override func tearDown() async throws {}
+
     /// XCTest on Linux has this property, but it does nothing. See `Stopping` in Runner.swift.
     nonisolated var continueAfterFailure: Bool {
         get { testGoesOn() }

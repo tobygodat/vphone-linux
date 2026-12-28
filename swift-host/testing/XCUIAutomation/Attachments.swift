@@ -1,6 +1,9 @@
 import Foundation
 import XCTest
 
+/// VPhoneXCTest.swift gives each test target an XCTestCase of its own, which hides this one.
+public typealias XCTestCaseOnLinux = XCTestCase
+
 @_silgen_name("vphone_test_event") private func send(_ event: UnsafePointer<CChar>)
 
 private func tell(_ event: [String: Any]) {

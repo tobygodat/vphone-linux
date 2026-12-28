@@ -1,9 +1,12 @@
 import XCTest
 
-final class ShopTests: XCTestCase {
+@MainActor final class ShopTests: XCTestCase {
     let app = XCUIApplication()
 
-    override func setUpWithError() throws { continueAfterFailure = false }
+    override func setUp() async throws {
+        try await super.setUp()
+        continueAfterFailure = false
+    }
 
     func testArgumentsAndEnvironment() {
         app.launchArguments = ["--empty"]
