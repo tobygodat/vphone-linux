@@ -1,17 +1,22 @@
-"""Fetch the Swift packages an app uses, at the revisions it pins. Only their manifests run, offline in the container."""
+"""Fetch the Swift packages an app uses, at the revisions it pins, for both engines. Only their manifests run, offline in a container."""
 
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import urllib.request
 from hashlib import md5, sha256
 from pathlib import Path
 
-from project import normal
+HERE = Path(__file__).resolve().parent
+if str(HERE / "coverage") not in sys.path:
+    sys.path.append(str(HERE / "coverage"))
 
-# Packages this engine can't use, found by hand. Binary targets and Objective-C sources are found by reading the package.
+from sample import VENDORED  # noqa: E402
+
+# Packages that neither engine can use, found by hand. Binary targets and Objective-C sources are found by reading the package.
 UNUSABLE = {
     "firebase-ios-sdk": "needs Google's binary and Objective-C libraries",
     "fluidaudio": "needs Core ML",
@@ -31,6 +36,79 @@ PERMISSIVE = re.compile(
 
 class Unusable(Exception):
     pass
+
+
+def normal(url):
+    """One spelling for a repository address."""
+    url = re.sub(r"^git@([^:]+):|^http://", lambda match: f"https://{match[1]}/" if match[1] else "https://", url.strip())
+    return url.rstrip("/").removesuffix(".git")
+
+
+def pins(root):
+    """The package revisions that the project's Package.resolved files record."""
+    found = {}
+    for path in sorted(root.rglob("Package.resolved")):
+        try:
+            data = json.loads(path.read_text())
+        except ValueError:
+            continue
+        for pin in data.get("pins") or data.get("object", {}).get("pins", []):
+            url = pin.get("location") or pin.get("repositoryURL")
+            if url and pin["state"].get("revision"):
+                found.setdefault(normal(url).lower(), pin["state"]["revision"])
+    return found
+
+
+def pods(root):
+    """The pods the project names, each with its recorded version or, without a Podfile.lock, what the Podfile asks for."""
+    named, problems = {}, {}
+    lock, podfile = root / "Podfile.lock", root / "Podfile"
+    if lock.exists():
+        text = lock.read_text(encoding="utf-8", errors="replace")
+        versions = {name.split("/")[0]: version for name, version in re.findall(r'^  - "?([^\s"(]+) \(([^)\s]+)\)', text, re.M)}
+        direct = re.search(r"^DEPENDENCIES:\n((?:  .*\n)+)", text, re.M)
+        for name, rest in re.findall(r'^  - "?([^\s"(]+)(.*)$', direct[1] if direct else "", re.M):
+            name = name.split("/")[0]
+            if "from `" in rest:
+                problems[name] = "comes from outside the CocoaPods list"
+            elif name in versions:
+                named[name] = versions[name], True
+    elif podfile.exists():
+        text = podfile.read_text(encoding="utf-8", errors="replace")
+        for name, asked in re.findall(r"""^\s*pod\s+['"]([^'"]+)['"](?:\s*,\s*['"]([^'"]+)['"])?""", text, re.M):
+            name, number = name.split("/")[0], re.search(r"\d[\w.-]*", asked)
+            if number and "<" not in asked:
+                named[name] = number[0], asked.strip() == number[0]
+            else:
+                problems[name] = "has no version in the Podfile, and there is no Podfile.lock"
+    return [(name, *asked) for name, asked in named.items() if name not in problems], problems
+
+
+def carthage(root):
+    """The repositories the project's Cartfile names, at their recorded versions if it has any."""
+    found, problems = [], {}
+    file = next((path for path in (root / "Cartfile.resolved", root / "Cartfile") if path.exists()), None)
+    text = file.read_text(encoding="utf-8", errors="replace") if file else ""
+    for kind, place, asked in re.findall(r'^(github|git|binary)\s+"([^"]+)"[ \t]*([^#\n]*)', text, re.M):
+        url = normal(place if "://" in place or place.startswith("git@") else f"https://github.com/{place}")
+        name, version = url.rsplit("/", 1)[-1].lower().removesuffix(".json"), re.search(r'^[~>=\s]*"?(v?\d[\w.-]*)|"([^"]+)"', asked)
+        if kind == "binary":
+            problems[name] = "is a binary"
+        elif not version:
+            problems[name] = "has no version in the Cartfile, and there is no Cartfile.resolved"
+        else:
+            found.append({"url": url, "requirement": {"version": version[1]} if version[1] else {"branch": version[2]}})
+    return found, problems
+
+
+def named(root, references):
+    """The packages a project names, with recorded revisions, and the folders of local ones."""
+    remote = [{"url": normal(node["repositoryURL"]), "requirement": node.get("requirement") or {}}
+              for node in references if node.get("repositoryURL")]
+    local = [path.parent for path in sorted(root.rglob("Package.swift")) if not VENDORED & set(path.relative_to(root).parts)]
+    listed, problems = pods(root)
+    carts, refused = carthage(root)
+    return {"remote": remote + carts, "local": local, "pods": listed, "pins": pins(root), "problems": {**problems, **refused}}
 
 
 def git(*arguments, cwd=None):
