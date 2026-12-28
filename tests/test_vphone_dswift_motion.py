@@ -240,6 +240,55 @@ class Points(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+GAUGES = """
+import SwiftUI
+struct Root: View {
+    @State private var share = 0.0
+    @State private var on = false
+    var body: some View {
+        VStack(spacing: 0) {
+            Button("Go") { withAnimation(.linear(duration: 1)) { on.toggle(); share = 0.5 } }
+            Button("Jump") { share = 0.5 }
+            Color.gray.frame(height: on ? 100 : 0)
+            Slider(value: $share) { Text("Level") } minimumValueLabel: { if on { Text("low") } } maximumValueLabel: { Text("high") }
+            ProgressView("Load", value: share)
+            ProgressView()
+        }.frame(width: 300)
+    }
+}
+"""
+
+
+class Gauges(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
+    def test_knobs_and_bars_move_with_their_value(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Root.swift").write_text(GAUGES)
+            (work / "checks.json").write_text(json.dumps({
+                "way": [["expect", "high"], ["tap", "Go"], ["pump", 500], ["pump", 500], ["value", "Level", "50%"]],
+                "still": [["expect", "high"], ["tap", "Jump"], ["pump", 0], ["value", "Level", "50%"]]}))
+            result = subprocess.run(
+                [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json", "--output", "out"],
+                cwd=work, env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")), capture_output=True, text=True, timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            folders = {saved["name"]: work / "out/swift-host" / saved["directory"] for saved in json.loads((work / "out/swift-host/report.json").read_text())["results"]}
+            moments = {frame["step"]: frame["motion"] for frame in json.loads((folders["way"] / "trace.json").read_text())["frames"] if "motion" in frame}
+            motion.checked(moments[3])
+            places = [dict(motion.positions(moments[step])) for step in (2, 3)]
+            boxes = [{(rect.get("width"), rect.get("height")): rect for rect in ElementTree.parse(folders[name] / picture).iter("{http://www.w3.org/2000/svg}rect")}
+                     for name, picture in (("way", "003.svg"), ("way", "004.svg"), ("still", "002.svg"))]
+        knobs = [float(rects["38", "24"].get("x")) for rects in boxes]
+        # Halfway the track is 16.5 points shorter than at first, and the knob is at 25% of it.
+        self.assertAlmostEqual(knobs[0], 61.5 + (260.67 - 16.5 - 38) * 0.25, delta=0.1)
+        self.assertGreater(knobs[2], 150)
+        self.assertIn(("75", "4"), boxes[0])
+        self.assertIn(("150", "4"), boxes[1])
+        self.assertIn(("150", "4"), boxes[2])
+        for name in ("Level", "high", "Load", "Jump"):
+            self.assertAlmostEqual(places[1][name][1] - places[0][name][1], 25, delta=0.1)
+
+
 LOOKS = """
 import SwiftUI
 struct Root: View {
