@@ -265,7 +265,10 @@ struct Root: View {
     var body: some View {
         NavigationStack { List {
             Text("Short")
-            DisclosureGroup("Group", isExpanded: $isOpen) { ForEach(0..<10, id: \\.self) { n in Text("Row 9\\(n)") } }
+            DisclosureGroup("Group", isExpanded: $isOpen) {
+                ForEach(0..<10, id: \\.self) { n in Text("Row 9\\(n)") }
+                DisclosureGroup("Inner", isExpanded: $isOpen) { Text(long); Text(long).padding(.trailing, 25) }
+            }
             ForEach(0..<72, id: \\.self) { n in
                 sample(n % 12)
                 Text("Row \\(n)")
@@ -613,6 +616,36 @@ struct Root: View {
             with self.subTest(name):
                 heights = ".environment(\\.defaultMinListRowHeight, 90).environment(\\.defaultMinListHeaderHeight, 60)"
                 self.places_match(f"import SwiftUI\n{long}struct Root: View {{ var body: some View {{ {view}{modifiers}{heights} }} }}\n")
+
+    def test_cards_keep_off_the_edges_of_the_screen_as_recorded(self):
+        """As recorded on iOS 27.2 in the case ListSides: 16 points off the screen's edge, and at least 8 off the list's."""
+        for view, sides in (
+            ("LIST", (16, 386)), ("LIST.padding(.leading, 30)", (38, 386)), ("LIST.padding(.horizontal, 1)", (16, 386)),
+            ("LIST.padding(.horizontal, 10)", (18, 384)), ("LIST.padding(.horizontal, 20)", (28, 374)), ("LIST.frame(width: 300)", (59, 343)),
+            ("LIST.contentMargins(.leading, 60, for: .scrollContent).padding(.horizontal, 20)", (80, 374)),
+        ):
+            with self.subTest(view):
+                rows = "List { ForEach(0..<40, id: \\.self) { n in Color.gray.frame(height: 30).accessibilityLabel(\"r\\(n)\") } }"
+                source = "import SwiftUI\nstruct Root: View { var body: some View { " + view.replace("LIST", rows) + " } }\n"
+                run = self.run_app(source, {"all": [["expect", "r0"], ["scroll", "300"]]})["all"]
+                self.assertTrue(run["ok"], run.get("error"))
+                for tree in run["trees"]:
+                    boxes = [item["rect"] for item in layout.positions(tree) if item.get("label", "").startswith("r")]
+                    self.assertGreater(len(boxes), 5)
+                    for box in boxes:
+                        # The recording has a row's whole cell.
+                        self.assertAlmostEqual(box[0], sides[0], delta=0.5)
+                        self.assertAlmostEqual(box[0] + box[2], sides[1], delta=0.5)
+
+    def test_places_in_a_list_off_the_edge_match_those_that_are_drawn(self):
+        self.places_match("""import SwiftUI
+let long = "A long note that takes more than one line in a row that is narrower than the screen by its margins."
+struct Root: View {
+    var body: some View {
+        List { Text("Short"); ForEach(0..<60, id: \\.self) { n in VStack { Text("Row \\(n)"); if n % 3 == 1 { Text(long) } } } }.padding(.leading, 12)
+    }
+}
+""")
 
     def test_margins_of_scroll_views_have_apples_numbers(self):
         """As recorded on iOS 27.2 in the case ScrollNumbers: a row scrolled to the top stops below the margin, and the end above it."""

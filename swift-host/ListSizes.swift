@@ -15,13 +15,15 @@ final class ListBox: ScrollBox {
     }
 
     private struct Part {
-        var header: [Node] = [], rows: [Node] = [], footer: [Node] = []
+        var header: [Node] = [], rows: [(node: Node, depth: Int)] = [], footer: [Node] = []
         var spacing: Double?
     }
 
     nonisolated static let row = 52.0
     /// What the round sign of a row in edit mode takes from its text.
     static let markRoom = 38.0
+    /// How much further in the views of a disclosure group start than its button.
+    private static let indent = 20.0
 
     private let style: Style, traits: ListTraits, face: Typeface, measurer: Measurer
     private var parts: [Part] = []
@@ -31,6 +33,7 @@ final class ListBox: ScrollBox {
     init(_ node: Node, _ face: Typeface, in measurer: Measurer) {
         traits = node.listTraits ?? ListTraits()
         style = Style(traits.style ?? "insetGrouped")
+        usual = (style.margin, style.margin)
         (self.face, self.measurer) = (face, measurer)
         super.init(node.spot ?? ScrollSpot())
         var loose = Part()
@@ -38,18 +41,18 @@ final class ListBox: ScrollBox {
             if !loose.rows.isEmpty { parts.append(loose) }
             loose = Part()
         }
-        for child in Self.flat(node.children) {
+        for (child, depth) in Self.flat(node.children) {
             guard child.isSection else {
-                loose.rows.append(child)
+                loose.rows.append((child, depth))
                 continue
             }
             endLoose()
             var part = Part()
-            for node in Self.flat(child.children) {
+            for (node, depth) in Self.flat(child.children) {
                 switch node.rowTraits?.part {
                 case .header: part.header.append(node)
                 case .footer: part.footer.append(node)
-                case nil: part.rows.append(node)
+                case nil: part.rows.append((node, depth))
                 }
             }
             part.spacing = child.rowTraits?.spacing
@@ -58,9 +61,13 @@ final class ListBox: ScrollBox {
         endLoose()
     }
 
-    /// The button and the views of a disclosure group are rows of their own.
-    private static func flat(_ nodes: [Node]?) -> [Node] {
-        (nodes ?? []).flatMap { $0.isDisclosure && $0.children != nil ? flat($0.children) : [$0] }
+    /// The button and the views of a disclosure group are rows of their own, with the number of groups each is inside.
+    /// The button, or what stands for it out of view, comes first.
+    private static func flat(_ nodes: [Node]?, _ depth: Int = 0) -> [(Node, Int)] {
+        (nodes ?? []).flatMap { node -> [(Node, Int)] in
+            guard node.isDisclosure, let inside = node.children else { return [(node, depth)] }
+            return flat(Array(inside.prefix(1)), depth) + flat(Array(inside.dropFirst()), depth + 1)
+        }
     }
 
     override func measure(_ width: Double?, _ height: Double?) -> Size {
@@ -71,11 +78,21 @@ final class ListBox: ScrollBox {
     }
 
     override var margins: [Double] { traits.margins.map { $0 ?? 0 } }
-    private var sides: (Double, Double) { (traits.margins[1] ?? style.margin, traits.margins[3] ?? style.margin) }
+    /// The space beside the cards, where the app gives none. It depends on where the list is.
+    private var usual: (Double, Double)
+    private var sides: (Double, Double) { (traits.margins[1] ?? usual.0, traits.margins[3] ?? usual.1) }
+    /// The cards stay 16 points off the edges of the screen, and 8 off those of the list.
+    private func setSides() {
+        guard style.margin > 0 else { return }
+        let new = (max(8, style.margin - max(0, box.x)), max(8, style.margin - max(0, Scenery.screen.width - box.x - box.width)))
+        guard new != usual else { return }
+        (usual, known, tails) = (new, [:], [:])
+    }
 
     override func content() -> Size { size(box.width, nil) }
 
     override func placeContent(_ x: Double, _ y: Double, in scene: Scenery) {
+        setSides()
         let rows = spots(box.width)
         let clip = scene.clip
         let holding = Holding(key: ObjectIdentifier(spot), spots: rows.map(\.spot), start: clip.y - y, end: clip.y + clip.height - y,
@@ -99,7 +116,7 @@ final class ListBox: ScrollBox {
         var y = style.hasCards ? 0 : traits.margins[0] ?? 0
         let room = max(0, width - sides.0 - sides.1)
 
-        func add(_ node: Node, _ face: Typeface, _ usual: [Double], least: Double) {
+        func add(_ node: Node, _ face: Typeface, _ usual: [Double], least: Double, depth: Int = 0) {
             if let run = node.list as? SkipNote, let rows = run.rows {
                 for (index, id) in run.ids.enumerated() {
                     if index > 0 { y += traits.rowSpacing ?? 0 }
@@ -111,6 +128,7 @@ final class ListBox: ScrollBox {
             }
             var insets = zip(node.rowTraits?.insets ?? [nil, nil, nil, nil], usual).map { $0 ?? $1 }
             if node.rowTraits?.mark != nil { insets[1] += Self.markRoom }
+            insets[1] += Self.indent * Double(depth)
             var content = node
             if let edge = node.rowTraits?.opened, let children = node.children {
                 content = edge == .leading ? children[children.count - 1] : children[0]
@@ -139,8 +157,8 @@ final class ListBox: ScrollBox {
             }
             var inner = face
             inner.isInRow = true
-            for (offset, node) in part.rows.enumerated() {
-                add(node, inner, [15, style.inset, 15, style.inset], least: traits.minRow ?? Self.row)
+            for (offset, (node, depth)) in part.rows.enumerated() {
+                add(node, inner, [15, style.inset, 15, style.inset], least: traits.minRow ?? Self.row, depth: depth)
                 // A footer that looks like a row keeps its distance like one.
                 if offset < part.rows.count - 1 || !style.hasNotes && !part.footer.isEmpty { y += traits.rowSpacing ?? 0 }
             }

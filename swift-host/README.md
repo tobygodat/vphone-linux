@@ -716,7 +716,9 @@ A check deletes, moves and swipes these rows by any text or identifier in them:
 
 Rows, headers and footers have the frames recorded on iOS 27.2 for the `plain`, `inset`, `grouped`, `insetGrouped` and `sidebar` styles and for `Form`, to within a point, or two for text widths. Where a line of text only just fits, a row can have a line more or less than on Apple. These were compared too: `listRowInsets`, `listRowBackground`, `listSectionSpacing`, `headerProminence`, `contentMargins`, `defaultMinListRowHeight` and `defaultMinListHeaderHeight`, which sets footers too. These follow Apple's documentation and were not compared: separators and their tints, `listRowSpacing`, `scrollContentBackground`, the side insets of `grouped` rows, the space between a footer and a header after it, and the look of swipe actions.
 
-`List(_:children:)` and `OutlineGroup` show an element with children as a button that opens them, and one whose children are nil as a plain row. Groups inside a closed one are still open when it opens again. The rows of a `Section(isExpanded:)` leave the list while it is closed. Its header is a button in the `sidebar` style, and in other styles only your code can close it. Nothing inside a closed group or section is built. Apple's three recordings of these agree. iOS also indents the rows inside a group, which this host doesn't.
+`List(_:children:)` and `OutlineGroup` show an element with children as a button that opens them, and one whose children are nil as a plain row. Groups inside a closed one are still open when it opens again. The rows of a `Section(isExpanded:)` leave the list while it is closed. Its header is a button in the `sidebar` style, and in other styles only your code can close it. Nothing inside a closed group or section is built. Apple's three recordings of these agree. The rows inside a group start 20 points further in for each level, as recorded.
+
+The cards of a list stay 16 points off the edges of the screen, and at least 8 off the edges of a list that doesn't reach them, as recorded.
 
 `contentMargins` puts space around the content of a scroll view, or takes the place of a list's own margins and the space above its first section. A row that is scrolled to stops short of it. The margin nearest to the scroll view counts, and one around several views reaches the first scroll view in each, not those inside that one. Apple's recordings cover the side and top margins of a list and those above and below a scroll view; the rest follows its documentation. The host draws no scroll indicators, so margins for them change nothing.
 
@@ -948,7 +950,7 @@ Order, elements and places follow recordings of Apple's simulator. A sheet below
 
 ### Tabs and tool bars
 
-`TabView` with `.tabItem` and `.tag`, or with `Tab("Home", systemImage: "house", value: 1) { ... }`. Tap a tab by its title. A tab's content is built on its first visit, keeps its state afterwards and appears again on each visit. A selection that names no tab shows the first one. The selected tab has `"selected": true` in the trace.
+`TabView` with `.tabItem` and `.tag`, or with `Tab("Home", systemImage: "house", value: 1) { ... }`. Tap a tab by its title. A tab's content is built on its first visit, keeps its state afterwards and appears again on each visit. When a tab is hidden or comes back, `onDisappear` and `onAppear` run from the innermost view outwards, as recorded. A selection that names no tab shows the first one. The selected tab has `"selected": true` in the trace.
 
 `.toolbar` takes `ToolbarItem`, `ToolbarItemGroup`, plain views, `if`, and your own `ToolbarContent`. Leading, trailing, `.principal`, `.bottomBar`, `.cancellationAction` and `.confirmationAction` items stand where iOS puts them, also in a sheet. `.keyboard` items show while a field has the focus. `.navigationBarItems`, `.navigationBarBackButtonHidden` and `.toolbar(.hidden, for:)` work too.
 

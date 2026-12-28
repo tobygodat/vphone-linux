@@ -330,6 +330,49 @@ struct Screen: View {
 }
 """)
 
+    def test_a_hidden_tab_tells_its_views_from_the_inside_out(self):
+        """The order is that of Apple's recording HiddenTabOrder."""
+        self.check({
+            "texts": [["tap", "Texts"], ["expect", "log +b +a +column"], ["tap", "Two"], ["expect", "log +b +a +column +second -b -a -column"],
+                      ["tap", "Clear"], ["tap", "One"], ["expect", "log +b +a +column -second"]],
+            "root": [["tap", "Stack"], ["expect", "log +stack +root"], ["tap", "Clear"], ["tap", "Two"], ["expect", "log +second -root -stack"],
+                     ["tap", "Clear"], ["tap", "One"], ["expect", "log +root +stack -second"]],
+            "pushed": [["tap", "Stack"], ["tap", "Go 1"], ["tap", "Go 2"], ["tap", "Clear"], ["tap", "Two"], ["expect", "log +second -2 -stack"],
+                       ["tap", "Clear"], ["tap", "One"], ["expect", "log +2 +stack -second"]],
+        }, """
+struct Root: View {
+    @State private var kind = ""
+    @State private var path: [Int] = []
+    @State private var log: [String] = []
+    private func says(_ name: String, _ view: some View) -> some View {
+        view.onAppear { log.append("+" + name) }.onDisappear { log.append("-" + name) }
+    }
+    var body: some View {
+        Text((["log"] + log).joined(separator: " "))
+        Button("Clear") { log = [] }
+        if kind.isEmpty {
+            Button("Texts") { kind = "texts" }
+            Button("Stack") { kind = "stack" }
+        } else {
+            TabView {
+                Tab("One", systemImage: "star") {
+                    if kind == "texts" {
+                        says("column", VStack { says("a", Text("a")); says("b", Text("b")) })
+                    } else {
+                        says("stack", NavigationStack(path: $path) {
+                            says("root", Button("Go 1") { path = [1] }.navigationDestination(for: Int.self) { number in
+                                says("\\(number)", Button("Go \\(number + 1)") { path.append(number + 1) })
+                            })
+                        })
+                    }
+                }
+                Tab("Two", systemImage: "circle") { says("second", Text("Second")) }
+            }
+        }
+    }
+}
+""")
+
     def test_a_link_without_a_value_is_disabled(self):
         disabled, = self.check({"nothing": [["expect", "Nothing"], ["tap", "Nothing"]]}, """
 struct Root: View { var body: some View { NavigationStack { NavigationLink("Nothing", value: Int?.none) } } }
