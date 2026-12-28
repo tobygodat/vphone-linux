@@ -262,7 +262,7 @@ function displaySteps({failed, waited} = {}) {
 
 function disableTools() {
   const busy = running || (watch && !revision);
-  phone.disabled = busy || !lastFrame;
+  phone.disabled = busy || !lastFrame?.phone || !lastFrame.svg;
   $("#undo").disabled = $("#reset").disabled = busy || !steps.length;
   $('[aria-controls="inspect"]').disabled = !lastFrame;
   $("#replay").disabled = busy;
@@ -534,6 +534,8 @@ async function run(next, replay = false) {
       const start = performance.now();
       const headers = {"Content-Type": "application/json"};
       if (watch) headers["X-Revision"] = revision;
+      if (!watch && following(attempt.at(-1))) headers["X-Layout"] = phone.checked ? "follow-phone" : "follow-plain";
+      if (lastFrame?.contact) headers["X-Contact"] = lastFrame.contact;
       const response = await fetch("/frame", {
         method: "POST",
         headers,

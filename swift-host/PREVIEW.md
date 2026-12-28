@@ -16,7 +16,7 @@ Select **Phone layout** by the view name for a light, 402 × 874 preview with ce
 
 When a list or lazy stack has rows out of view, **Scroll down** and **Scroll up** move it by 600 points and record a `scroll` step.
 
-Hold the mouse button on a view with a long press, or drag a view with a `DragGesture`. The screen follows your pointer, even outside the view. Changing windows cancels the gesture. In `--live` the same app takes each movement once. In the default preview every update replays the recording, so longer recordings can take more time.
+Hold the mouse button on a view with a long press, or drag a view with a `DragGesture`. The screen follows your pointer, even outside the view. Changing windows cancels the gesture. In `--live` the same app takes each movement once. The default preview keeps an app open while you drag and replays the whole recording when you release. With `--watch` or a recorded wait, each movement replays the whole recording.
 
 The recorder writes [`pointer` steps](README.md#gestures) for the press, moves and release. While Swift draws, the recorder keeps the newest waiting position. These steps count toward the 128-step limit. Use **Inspect** to check text covered by a gesture.
 
@@ -160,7 +160,7 @@ Type a new note, choose **Save note**, then select its text. Use those same sour
 
 ## Limits and privacy
 
-- Use deterministic, side-effect-free samples. Without `--live`, each update replays the entire recording in a new process, including previous button actions. File writes or network calls can repeat. **This is not a sandbox.**
+- Use deterministic, side-effect-free samples. Without `--live`, each completed interaction replays the entire recording in a new process, including previous button actions. File writes or network calls can repeat. **This is not a sandbox.**
 - With explicit files, watch mode follows only those paths, not directories or imports. It detects replacements and waits briefly for rapid saves to settle. It compiles private copies of the files, so `#filePath` differs. The [build cache](README.md#check-your-own-code) reuses the host and unchanged app builds. After an edit, it recompiles [only the affected files](README.md#check-your-own-code) of an app with several files.
 - The server binds only to `127.0.0.1`. `--port NUMBER` picks a port instead of requesting a free one. The browser cannot change the app, supply paths, or upload code. Host and origin checks guard against unrelated websites, not other local programs. Don't expose or proxy the server.
 - A recording supports 128 steps and a 32 KiB request body. `--timeout SECONDS` changes the five-second limit per replay. Use unique control titles or accessibility identifiers. **Inspect** lists the visible text and controls, not arbitrary Swift variables.

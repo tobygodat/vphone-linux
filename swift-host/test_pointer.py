@@ -16,6 +16,7 @@ except ImportError:
 
 HERE = Path(__file__).resolve().parent
 SOURCE = r"""import SwiftUI
+import Glibc
 
 @main struct Desk: App {
     var body: some Scene { WindowGroup { Card() } }
@@ -49,6 +50,7 @@ struct Card: View {
                 Text("Card")
             }.gesture(DragGesture().onEnded { _ in drops += 1 })
             Button("Add") { taps += 1 }
+            Text("Process \(getpid())")
         }
     }
 }
@@ -164,6 +166,27 @@ class PointerTests(unittest.TestCase):
 
     def test_preview(self):
         self.exercise("preview")
+
+    def test_replay_uses_one_app_during_a_drag_then_starts_fresh(self):
+        self.open_page("preview")
+        self.page.locator("#screen").get_by_role("button", name="Add").click()
+        expect(self.picture).to_contain_text("Taps 1")
+        process = self.picture.locator("text").filter(has_text="Process")
+        before = process.text_content()
+        pad = self.picture.locator("text").filter(has_text="Distance").bounding_box()
+        x, y = pad["x"] + 8, pad["y"] + 8
+        self.mouse.move(x, y)
+        self.mouse.down()
+        self.mouse.move(x + 20, y)
+        expect(self.picture).to_contain_text("Distance 20")
+        during = process.text_content()
+        self.assertNotEqual(before, during)
+        self.mouse.move(x + 36, y)
+        expect(self.picture).to_contain_text("Distance 36")
+        self.assertEqual(process.text_content(), during)
+        self.mouse.up()
+        expect(self.picture).to_contain_text("Taps 1 holds 0 drops 1")
+        self.assertNotEqual(process.text_content(), during)
 
     def test_grid(self):
         self.exercise("grid")

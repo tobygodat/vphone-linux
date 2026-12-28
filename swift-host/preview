@@ -186,7 +186,8 @@ class Live:
             self.server.app = self.hot.app
             self.counter = Counter()
             self.decode = self.counter.trace
-        self.app, self.send, self.receive = self.cleanup.enter_context(RUN["live_app"](self.server.app, VPHONE_FILM="1"))
+        settings = {"VPHONE_FILM": "1"} if self.server.live else {}
+        self.app, self.send, self.receive = self.cleanup.enter_context(RUN["live_app"](self.server.app, **settings))
         os.set_blocking(self.send.fileno(), False)
 
     def close(self):
@@ -250,6 +251,13 @@ class Live:
             self.start()
             limit = time.monotonic() + self.server.deadline
             pending = b""
+        trace = self.read(client, pending, limit)
+        reply, _ = RUN["describe"](trace, self.count, [])
+        if reply["step"] != self.count:
+            raise ValueError("Unexpected live step.")
+        return screen(trace, self.server.app, self.layout)
+
+    def read(self, client, pending, limit):
         line = bytearray()
         while not line.endswith(b"\n"):
             remaining = limit - time.monotonic()
@@ -266,12 +274,49 @@ class Live:
                 if not chunk:
                     raise ValueError("Swift exited before returning a screen.")
                 line.extend(chunk)
-        trace = self.decode(line)
-        reply, _ = RUN["describe"](trace, self.count, [])
-        if reply["step"] != self.count:
-            raise ValueError("Unexpected live step.")
-        collect_images(Path(f"/proc/{self.app.pid}/cwd"))
-        return screen(trace, self.server.app, self.layout)
+        if b'"file":"' in line:
+            collect_images(Path(f"/proc/{self.app.pid}/cwd"))
+        return self.decode(line)
+
+    def replay(self, handler, steps):
+        """Keep one unfinished gesture warm. Release still replays from the start."""
+        layout = handler.headers.get("X-Layout")
+        same = self.revision and handler.headers.get_all("X-Contact") == [self.revision]
+        phase = ""
+        if layout in ("follow-phone", "follow-plain") and steps and steps[-1][0] == "pointer":
+            phase = steps[-1][2].partition(" ")[0]
+        if phase == "begin" and not any(s[0] in ("eventually", "pump") for s in steps):
+            self.close()
+            batch = [None, *steps]
+        elif same and phase == "move" and self.prefix == steps[:-1]:
+            batch = steps[-1:]
+        else:
+            if same:
+                self.close()
+            return frame(self.server.app, steps, self.server.deadline)
+        self.revision = None
+        try:
+            limit = time.monotonic() + self.server.deadline
+            for step in batch:
+                if step is None:
+                    self.start()
+                    pending = b""
+                else:
+                    pending = json.dumps(step).encode() + b"\n"
+                    self.count += 1
+                trace = self.read(handler.connection, pending, limit)
+                if "failure" in trace:
+                    return screen(trace, self.server.app)
+                if trace["completed"] != self.count:
+                    raise ValueError("Incomplete Swift trace.")
+            result = screen(trace, self.server.app, layout)
+            self.prefix = steps
+            self.expires = time.monotonic() + self.server.idle
+            self.revision = secrets.token_hex(16)
+            return dict(result, contact=self.revision)
+        finally:
+            if not self.revision:
+                self.close()
 
     def request(self, handler, steps):
         action = handler.path
@@ -603,7 +648,8 @@ class Preview(BaseHTTPRequestHandler):
                 if watch:
                     result = watch.replay(revision, steps, self.server.deadline)
                 else:
-                    result = frame(self.server.app, steps, self.server.deadline)
+                    contact = self.server.contact
+                    result = contact.worker.submit(contact.replay, self, steps).result()
         except (ValueError, OSError) as error:
             result = {"error": str(error)}
         if watch and (result is None or revision != watch.revision()):
@@ -692,17 +738,18 @@ def serve(app):
                 server.live = Live(server)
             else:
                 server.initial = dict(frame(server.app, [], args.timeout), name=server.name)
+                server.contact = Live(server)
         server.daemon_threads = False
         print(f"http://{server.host}/", flush=True)
         mode = (
             "Live mode runs one action at a time in one tab."
             if server.live
-            else "Each interaction replays all steps in Swift."
+            else "Each completed interaction replays all steps in Swift."
         )
         print(f"{mode} Press Ctrl+C to stop.", file=sys.stderr)
-        if server.live:
+        if not server.watch:
             try:
-                return server.live.serve()
+                return (server.live or server.contact).serve()
             finally:
                 if server.changes:
                     server.changes.stopped = True
