@@ -1,4 +1,5 @@
 @_exported import CoreGraphics
+@_exported import CoreVideo
 @_exported import Foundation
 @_spi(Resources) import SwiftUI
 
@@ -118,6 +119,7 @@ open class VNDetectBarcodesRequest: VNImageBasedRequest, @unchecked Sendable {
 /// Runs requests that find nothing. As on Apple, `perform` returns after the completion handlers.
 open class VNImageRequestHandler: NSObject, @unchecked Sendable {
     public init(cgImage image: CGImage, options: [VNImageOption: Any] = [:]) {}
+    public init(cvPixelBuffer pixelBuffer: CVPixelBuffer, options: [VNImageOption: Any] = [:]) {}
     public init(data imageData: Data, options: [VNImageOption: Any] = [:]) {}
     public init(url imageURL: URL, options: [VNImageOption: Any] = [:]) {}
 

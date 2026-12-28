@@ -23,6 +23,9 @@ swift-host/frameworks/EventKit is adapted from Sources/EventKit of commit cf16e9
 swift-host/frameworks/Network is adapted from Packages/Shadows/Sources/Network of commit cf16e9001b56. The path is always Wi-Fi, and
 NWBrowser and NWTXTRecord are new.
 
+swift-host/frameworks/CoreImage/QRCode.swift is adapted from Packages/WebGraphics/Sources/WebCoreImage of commit cf16e9001b56. It only
+writes codes; reading them is left out.
+
 swift-host/frameworks/WeatherKit is adapted from Sources/WeatherKit of commit cf16e9001b56. It builds on this host's SwiftUI and
 Foundation for Linux.
 
