@@ -215,8 +215,7 @@ class Haunted(Wrapper):
 
 def ghostly(line):
     """A view that leaves can be seen, but is no element of the screen any more."""
-    line = layout.re.sub(r' data-hit="[^"]*"', "", line)
-    return line.replace("<text ", '<text data-aside="" ')
+    return layout.unnamed(layout.re.sub(r' data-hit="[^"]*"', "", line))
 
 
 class Still(Canvas):
