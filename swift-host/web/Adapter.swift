@@ -79,7 +79,7 @@ private func threads() -> [String: String]? {
 
 /// Width x height, then the safe area's top and bottom, to compare with a recorded device.
 private let device: (size: CGSize, top: Double, bottom: Double) = {
-    let parts = (ProcessInfo.processInfo.environment["VPHONE_WINDOW"] ?? "390x844,0,0")
+    let parts = (ProcessInfo.processInfo.environment["VPHONE_WINDOW"] ?? "402x874,62,34")
         .split { "x,".contains($0) }.compactMap { Double($0) }
     return (CGSize(width: parts[0], height: parts[1]), parts[2], parts[3])
 }()
@@ -331,6 +331,8 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
         if !lenient.isEmpty { trace["lenient"] = lenient }
         if let failure { trace["failure"] = failure }
         if !reports().isEmpty { trace["reached"] = reports() }
+        let symbols = ["without_icon": OpenSymbol.withoutIcon, "missing_on_ios": OpenSymbol.missingOnIOS].filter { !$0.value.isEmpty }
+        if !symbols.isEmpty { trace["symbols"] = symbols }
         let data = try JSONSerialization.data(withJSONObject: trace, options: [.sortedKeys, .withoutEscapingSlashes])
         try data.write(to: URL(fileURLWithPath: "trace.json"))
     } catch {
@@ -378,17 +380,24 @@ private func component(_ hex: Substring) -> Double { Double(Int(hex, radix: 16) 
     scene.assetCatalog = assets()
 }
 
+@MainActor private func configureScreen() {
+    UIKitScene.shared.configureScreen(size: device.size, scale: 2)
+    UIKitScene.shared._vphoneSafeArea(top: device.top, bottom: device.bottom)
+}
+
 @_cdecl("vphone_install") func install() {
     MainActor.assumeIsolated {
         prepare(UIKitScene.shared)
-        UIKitScene.shared._vphoneSafeArea(top: device.top, bottom: device.bottom)
+        configureScreen()
         _vphonePrepare = { runtime in
             prepare(runtime)
             runtime.safeAreaInsets = EdgeInsets(top: device.top, leading: 0, bottom: device.bottom, trailing: 0)
             runtime.hostPlatformProfile = .iOS
         }
         _vphoneHook = drive
-        _vphoneSceneHost = { launched in if launched { drive(UIKitScene.shared) } }
+        _vphoneSceneHost = { launched in
+            if launched { drive(UIKitScene.shared) } else { configureScreen() }
+        }
         _vphoneRegister = {
             if let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: 0), "vphone_delegates") {
                 unsafeBitCast(symbol, to: (@convention(c) () -> Void).self)()

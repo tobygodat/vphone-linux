@@ -113,6 +113,9 @@ class SwiftMotion(unittest.TestCase):
         self.assertAlmostEqual(quick, 40, delta=0.1)
         self.assertAlmostEqual(still, 0, delta=0.1)
         self.assertIn("#5147d2", motion.draw(frames[3]["motion"]))
+        folder = self.base / "out/swift-host" / self.results["way"]["directory"]
+        self.assertEqual((folder / "003.svg").read_text(), motion.draw(frames[3]["motion"]))
+        self.assertNotEqual((folder / "003.svg").read_text(), (folder / "005.svg").read_text())
 
     def test_without_pump_nothing_is_between(self):
         for frame in self.frames("instant").values():
