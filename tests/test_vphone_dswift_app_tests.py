@@ -120,10 +120,13 @@ class Runs(TestedApp):
             self.assertEqual(compiled(1), ({"Tea_ShopTests", "Tea_ShopUITests", "VPhoneTestRunner"}, "passed"))
 
     def test_a_view_edits_a_model_of_another_file(self):
-        (self.root / "Tea Shop/ATeaView.swift").write_text(
-            "import SwiftData\nimport SwiftUI\n\nstruct TeaView: View {\n    @Bindable var tea: Tea\n    var body: some View { TextField(\"Name\", text: $tea.name) }\n}\n")
-        (self.root / "Tea Shop/Tea.swift").write_text(
-            "import SwiftData\n\n@Model final class Tea {\n    var name = \"\"\n    init(name: String) { self.name = name }\n}\n")
+        # The compiler looks into the model for its kind before it gets to the view.
+        for name, text in {
+            "AKind": "extension Tea.Kind: @retroactive CustomStringConvertible { public var description: String { rawValue } }",
+            "ATeaView": 'struct TeaView: View { @Bindable var tea: Tea; var body: some View { TextField("Name", text: $tea.name) } }',
+            "Tea": '@Model final class Tea { enum Kind: String, Codable { case black }; var name = ""; var kind: Kind?; init(name: String) { self.name = name } }',
+        }.items():
+            (self.root / f"Tea Shop/{name}.swift").write_text(f"import SwiftData\nimport SwiftUI\n\n{text}\n")
         report, _ = self.run_tests("--tests", "Tea ShopTests", status=0)
         self.assertEqual(report["failed"], 0)
 
