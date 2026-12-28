@@ -20,6 +20,12 @@ on:
         type: choice
         options: [x86-64, arm64]
         default: x86-64
+  workflow_call:  # for the trial only
+    inputs:
+      commit: {type: string, required: true}
+      what: {type: string, required: true}
+      files: {type: string, default: ""}
+      machine: {type: string, default: x86-64}
 
 permissions:
   contents: read
