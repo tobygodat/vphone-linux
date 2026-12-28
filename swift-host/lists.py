@@ -16,7 +16,7 @@ STYLES = {
     "plain": Style(0, 16, 0, 0, False, False), "inset": Style(0, 16, 0, 0, False), "grouped": Style(0, 16, 35, 35, True),
     "insetGrouped": Style(16, 20, 35, 35, True), "sidebar": Style(16, 20, 35, 35, True),
 }
-ROW, ABOVE, END = 52, 15, 20
+ROW, ABOVE, END, NEAR = 52, 15, 20, 8
 FLAGS = {"prominent", "moves", "top", "bottom", "picked", "handle"}
 # The room for the round sign before a row in edit mode, an estimate: the recordings have only the frames of the rows.
 MARK, ROUND = 38, 22
@@ -32,12 +32,19 @@ class Rows(View):
         self.node, self.style = node, STYLES[node["listStyle"]]
         self.builder, self.env = builder, {**env, "row": True}
         self.sections = self.read(node["children"])
-        self.spots, self.top = {}, self.style.top
+        self.top = self.style.top
         above, before, below, after = node.get("margins", (None,) * 4)
         self.above, self.below = above, below
-        self.before, self.after = (self.style.margin if side is None else side for side in (before, after))
+        self.given, self.sides = (before, after), None
+        self.beside([self.style.margin] * 2)
         self.least, self.title_least = node.get("minRow", ROW), node.get("minHeader")
         self.offset, self.skips = node.get("offset", (0, 0))[1], skips([node])
+
+    def beside(self, margins):
+        """Takes the space beside the cards, where the app gave none itself."""
+        if margins != self.sides:
+            self.sides, self.spots = margins, {}
+            self.before, self.after = (own if given is None else given for given, own in zip(self.given, margins))
 
     def row(self, node):
         traits = node.get("row", {})
@@ -156,6 +163,10 @@ class Rows(View):
     def place(self, x, y, width, height, draw):
         self.shown = box = Rect(x, y, *self.size(width, height))
         draw.lists.append(self)
+        if draw.phone and self.style.margin:
+            # The cards stay 16 points off the edges of the screen, and 8 off those of the list.
+            left = x - draw.shift[0]
+            self.beside([max(NEAR, self.style.margin - max(0, room)) for room in (left, draw.width - left - box.w)])
         if not self.node.get("bare"):
             color = draw.shade("#f2f2f7" if self.style.cards else "#ffffff")
             draw.rect(box, color)

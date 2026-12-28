@@ -1804,6 +1804,7 @@ class Canvas:
         self.top, self.bottom = (62, 34) if phone else (0, 0)
         self.screen = self.height
         self.roof = 0
+        self.shift = 0, 0
         self.cell = None
         self.boxes = {}
         self.shrink = None

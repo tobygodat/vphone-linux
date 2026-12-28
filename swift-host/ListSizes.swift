@@ -31,6 +31,7 @@ final class ListBox: ScrollBox {
     init(_ node: Node, _ face: Typeface, in measurer: Measurer) {
         traits = node.listTraits ?? ListTraits()
         style = Style(traits.style ?? "insetGrouped")
+        usual = (style.margin, style.margin)
         (self.face, self.measurer) = (face, measurer)
         super.init(node.spot ?? ScrollSpot())
         var loose = Part()
@@ -71,11 +72,21 @@ final class ListBox: ScrollBox {
     }
 
     override var margins: [Double] { traits.margins.map { $0 ?? 0 } }
-    private var sides: (Double, Double) { (traits.margins[1] ?? style.margin, traits.margins[3] ?? style.margin) }
+    /// The space beside the cards, where the app gives none. It depends on where the list is.
+    private var usual: (Double, Double)
+    private var sides: (Double, Double) { (traits.margins[1] ?? usual.0, traits.margins[3] ?? usual.1) }
+    /// The cards stay 16 points off the edges of the screen, and 8 off those of the list.
+    private func setSides() {
+        guard style.margin > 0 else { return }
+        let new = (max(8, style.margin - max(0, box.x)), max(8, style.margin - max(0, Scenery.screen.width - box.x - box.width)))
+        guard new != usual else { return }
+        (usual, known, tails) = (new, [:], [:])
+    }
 
     override func content() -> Size { size(box.width, nil) }
 
     override func placeContent(_ x: Double, _ y: Double, in scene: Scenery) {
+        setSides()
         let rows = spots(box.width)
         let clip = scene.clip
         let holding = Holding(key: ObjectIdentifier(spot), spots: rows.map(\.spot), start: clip.y - y, end: clip.y + clip.height - y,

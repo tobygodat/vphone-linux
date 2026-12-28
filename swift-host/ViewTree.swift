@@ -410,6 +410,8 @@ private final class ViewRecord<V: View>: Record {
     /// The screen as it shows, without the rows out of view.
     private var screenNodes: [Node] = []
     private var hidden: Set<[Identity]> = []
+    /// The places of tabs that were on show and are not now, and of those that came back since the last actions.
+    private var hiddenTabs: Set<[Identity]> = [], shownTabs: Set<[Identity]> = []
     /// Places in navigation stacks where another screen took over since the last actions ran.
     var replacedScreens: Set<[Identity]> = []
     /// Set once a view is a slider, stepper or picker.
@@ -556,23 +558,28 @@ private final class ViewRecord<V: View>: Record {
             }
         }
         var changes: [(view: Reporter, action: () -> Void)] = []
-        var actions: [() -> Void] = []
+        var actions: [() -> Void] = [], returning: [Reporter] = []
+        let back = shownTabs
+        shownTabs = []
         for view in appearing.reversed() {
             if let last = before[view.place] {
                 if let action = view.report.update?(last.value) { changes.append((view, action)) }
             } else if view.report.outerFirst, !view.report.appearsInOrder {
                 if let action = view.report.appear { changes.append((view, action)) }
             } else if let action = view.report.appear, !isReplaced(view) {
-                actions.append(action)
+                if Self.isInside(back, view) { returning.append(view) } else { actions.append(action) }
             }
         }
+        actions += Self.innerFirst(returning).compactMap(\.report.appear)
         if changes.count > 1 {
             // Preferences come before anything else.
             changes = [true, false].flatMap { first in
                 changes.filter { $0.view.report.outerFirst == first }.sorted { $0.view.updates(before: $1.view) }
             }
         }
-        let gone = shown.filter { !now.contains($0.place) && !isReplaced($0) }.compactMap(\.report.disappear)
+        let left = shown.filter { !now.contains($0.place) && !isReplaced($0) }
+        let gone = (left.filter { !Self.isInside(hiddenTabs, $0) }
+            + Self.innerFirst(left.reversed().filter { Self.isInside(hiddenTabs, $0) })).compactMap(\.report.disappear)
         let changing = changes.map(\.action)
         actions = isGoingBack ? actions + changing : changing + actions
         #if VPHONE_EVENTUALLY
@@ -583,6 +590,15 @@ private final class ViewRecord<V: View>: Record {
         (shown, isGoingBack) = (appearing, false)
         for action in actions { action() }
         return !actions.isEmpty
+    }
+
+    private static func isInside(_ places: Set<[Identity]>, _ view: Reporter) -> Bool { places.contains { view.place.starts(with: $0) } }
+
+    /// Puts each view after all that it holds, as iOS does when a tab goes or comes back.
+    private static func innerFirst(_ views: [Reporter]) -> [Reporter] {
+        var result: [Reporter] = []
+        for view in views { result.insert(view, at: result.firstIndex { view.place.starts(with: $0.place) } ?? result.count) }
+        return result
     }
 
     /// Later siblings report first, and a view after what it holds, unless that includes an `if` or a `ForEach`.
@@ -630,6 +646,9 @@ private final class ViewRecord<V: View>: Record {
         let (start, preferences) = (reports.end, reports.preferences)
         let nodes = content()
         let isShown = isShown()
+        if hasAppeared == nil {
+            if !isShown { hiddenTabs.insert(path) } else if hiddenTabs.remove(path) != nil { shownTabs.insert(path) }
+        }
         if !(hasAppeared?() ?? isShown) { reports.removeAppearing(since: start) }
         if isShown { return nodes }
         _ = reports.removePresented(since: start)
