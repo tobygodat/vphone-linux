@@ -391,7 +391,9 @@ final class TextBox: Sized {
 
 /// The bar of a progress view.
 private final class BarBox: Sized {
-    override func measure(_ width: Double?, _ height: Double?) -> Size { Size(width: width ?? 100, height: 4) }
+    let high: Double
+    init(_ high: Double = 4) { self.high = high }
+    override func measure(_ width: Double?, _ height: Double?) -> Size { Size(width: width ?? 100, height: high) }
 }
 
 private final class SliderBox: Sized {
@@ -992,6 +994,29 @@ extension Alignment {
         return StackBox(isRow: false, [spinner] + views(parts[0], face, isRow: false) + views(parts[1], small, isRow: false), gap: 6.39, alignment: 0.5)
     }
 
+    /// The sizes of gauges.py.
+    private func gauge(_ style: String, _ parts: [[Node]], _ face: Typeface) -> Sized {
+        if style.hasPrefix("accessoryCircular") { return ImageBox(Size(width: 58, height: 58), stretches: false) }
+        func labels(_ index: Int, isRow: Bool, _ face: Typeface) -> [Sized] { views(parts[index], face, isRow: isRow) }
+        let name = labels(0, isRow: false, face), current = labels(1, isRow: false, face)
+        if style == "own" { return name.count == 1 ? name[0] : StackBox(isRow: false, name, gap: nil, alignment: 0.5) }
+        let least = labels(2, isRow: true, face), most = labels(3, isRow: true, face)
+        switch style {
+        case "accessoryLinear":
+            let row = StackBox(isRow: true, (least.isEmpty ? labels(1, isRow: true, face) : least) + [BarBox(8)] + most, gap: 8, alignment: 0.5)
+            return FrameBox(row, nil, 8, .center)
+        case "accessoryLinearCapacity":
+            var small = face
+            small.font = .caption
+            let inner = StackBox(isRow: false, name + [BarBox()] + labels(1, isRow: false, small), gap: 4, alignment: 0)
+            return StackBox(isRow: true, least + [inner] + most, gap: 8, alignment: 0.5)
+        default:
+            let row = LimitsBox(StackBox(isRow: true, least + [BarBox(6)] + most, gap: 8, alignment: 0.5), [nil, nil, nil, 16, nil, nil], .center)
+            let top = name.isEmpty ? row : StackBox(isRow: false, name + [row], gap: 10.57, alignment: 0.5)
+            return current.isEmpty ? top : StackBox(isRow: false, [top] + current, gap: 6.51, alignment: 0.5)
+        }
+    }
+
     private func label(_ node: Node, _ face: Typeface) -> Sized {
         if let content = node.content {
             let view = joined(views(content, face, isRow: true))
@@ -1019,7 +1044,11 @@ extension Alignment {
         case "text":
             if let content = node.content { return joined(views(content, face, isRow: isRow)) }
             return node.isSymbol ? image(node, face) : TextBox(runs(node.title, node.parts, face), face, limit: nil, in: self)
-        case "progress": return progress(node, face)
+        case "progress":
+            if let style = node.text.first(where: { $0.key == "gauge" }), let parts = node.parts {
+                return gauge(String(style.value.dropFirst().dropLast()), parts, face)
+            }
+            return progress(node, face)
         case "slider":
             let track = SliderBox()
             guard let parts = node.parts, parts.count == 2 else { return track }

@@ -236,6 +236,47 @@ struct Root: View {
 }
 """
 
+GAUGES = """import SwiftUI
+let long = "A long paragraph that takes several lines, to see that both sides count the same lines."
+struct Told: GaugeStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+        configuration.currentValueLabel
+        Text(long)
+    }
+}
+struct Root: View {
+    var body: some View {
+        List {
+            Text("Short")
+            ForEach(0..<72, id: \\.self) { n in
+                VStack {
+                    sample(n % 3, n / 3 % 6)
+                    Text("Row \\(n)")
+                }
+            }
+        }
+    }
+    @ViewBuilder func sample(_ form: Int, _ style: Int) -> some View {
+        switch style {
+        case 0: gauge(form)
+        case 1: gauge(form).gaugeStyle(.accessoryLinear)
+        case 2: gauge(form).gaugeStyle(.accessoryLinearCapacity)
+        case 3: gauge(form).gaugeStyle(.accessoryCircular)
+        case 4: gauge(form).gaugeStyle(.accessoryCircularCapacity)
+        default: gauge(form).gaugeStyle(Told())
+        }
+    }
+    @ViewBuilder func gauge(_ form: Int) -> some View {
+        switch form {
+        case 0: Gauge(value: 0.5) { Text("Plain") }
+        case 1: Gauge(value: 0.5) { Text(long) } currentValueLabel: { Text("5") }
+        default: Gauge(value: 0.5) { Text("All") } currentValueLabel: { Text(long) } minimumValueLabel: { Text("0") } maximumValueLabel: { Text("10") }
+        }
+    }
+}
+"""
+
 PLAIN = """import SwiftUI
 struct Root: View {
     var body: some View {
@@ -539,6 +580,9 @@ struct Root: View {
 
     def test_places_in_a_plain_list_with_sections_match_those_that_are_drawn(self):
         self.places_match(PLAIN)
+
+    def test_places_of_gauges_match_those_that_are_drawn(self):
+        self.places_match(GAUGES)
 
     def places_match(self, source):
         run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 20]})["all"]
