@@ -68,6 +68,12 @@ def grid(lines):
     return result
 
 
+def walk(nodes):
+    for node in nodes:
+        yield node
+        yield from walk(node.get("children", ()))
+
+
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
 class SwiftDrawing(unittest.TestCase):
     @classmethod
@@ -137,6 +143,65 @@ class SwiftDrawing(unittest.TestCase):
     @unittest.skipUnless(CHROMIUM, "needs chromium")
     def test_paths_match_apple(self):
         self.compare_pixels("PathPixels")
+
+    def test_an_own_shape_follows_its_values_and_its_size(self):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "App.swift").write_text("""import SwiftUI
+struct Bar: Shape {
+    var share: Double
+    func path(in rect: CGRect) -> Path { Path(CGRect(x: 0, y: 0, width: rect.width * share, height: rect.height)) }
+}
+struct Demo: View {
+    @State private var count = 1
+    var body: some View {
+        VStack {
+            Button("More") { count += 1 }
+            Bar(share: Double(count) / 4).fill(.red).frame(width: 200, height: 20)
+            Bar(share: 1).scale(0.5, anchor: .topLeading).trim(from: 0, to: 1).fill(.blue).frame(width: Double(count) * 40, height: 20)
+        }
+    }
+}
+""")
+        (work / "check.json").write_text(json.dumps({"check": [["tap", "More"], ["tap", "More"], ["expect", "More"]]}))
+        result = subprocess.run([ROOT / "vphone", "swift", "App.swift", "--view", "Demo", "--checks", "check.json", "--output", "out"],
+                                cwd=work, env=self.env, capture_output=True, text=True, timeout=180)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        frames = json.loads(next((work / "out/swift-host").glob("*/trace.json")).read_text())["frames"]
+        for count, tree in ((1, frames[0]["tree"]), (3, frames[-1]["tree"])):
+            fills = [node["path"] for node in walk(tree) if node.get("shape") == "path"]
+            self.assertEqual([max(part[1] for part in fill if len(part) > 1) for fill in fills], [50 * count, 20 * count])
+
+    @unittest.skipUnless(CHROMIUM, "needs chromium")
+    def test_canvases_match_apple(self):
+        self.compare_pixels("CanvasPixels")
+
+    def test_a_canvas_follows_state_and_hides_its_texts_from_checks(self):
+        work = Path(tempfile.mkdtemp(dir=self.base))
+        (work / "App.swift").write_text("""import SwiftUI
+struct Demo: View {
+    @State private var count = 1
+    var body: some View {
+        VStack {
+            Button("More") { count += 1 }
+            Canvas { context, size in
+                for index in 0..<count { context.fill(Path(CGRect(x: index * 10, y: 0, width: 5, height: 5)), with: .color(.blue)) }
+                context.drawLayer { $0.draw(Text("drawn"), at: .zero, anchor: .topLeading) }
+            }
+            .frame(height: 40)
+        }
+    }
+}
+""")
+        (work / "check.json").write_text(json.dumps({"check": [["tap", "More"], ["tap", "More"], ["expect", "More"]]}))
+        result = subprocess.run([ROOT / "vphone", "swift", "App.swift", "--view", "Demo", "--checks", "check.json", "--output", "out"],
+                                cwd=work, env=self.env, capture_output=True, text=True, timeout=180)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        frames = json.loads(next((work / "out/swift-host").glob("*/trace.json")).read_text())["frames"]
+        for count, tree in ((1, frames[0]["tree"]), (3, frames[-1]["tree"])):
+            self.assertEqual(len([node for node in walk(tree) if node.get("shape") == "path"]), count)
+            self.assertEqual([leaf["title"] for leaf, _ in leaves(tree)], ["More"])
+            shown = [t for t in ET.fromstring(render(tree, phone=True)).findall(".//{*}text") if "data-aside" not in t.attrib]
+            self.assertEqual(["".join(t.itertext()) for t in shown], ["More"])
 
     def test_scaling_the_outline_of_a_stroke_is_reported(self):
         work = Path(tempfile.mkdtemp(dir=self.base))
