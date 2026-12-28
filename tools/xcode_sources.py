@@ -179,11 +179,14 @@ class Project:
         return re.fullmatch(r"Pods-.+\.xcconfig", name)
 
     def linked(self, item):
-        """Whether a linked file is a Swift package or the framework that CocoaPods makes of its pods."""
+        """Whether a linked file is a Swift package, one of Apple's frameworks or the one that CocoaPods makes of its pods.
+        The compiler says when the host has no such framework of Apple's."""
         node = self.objects.get(item, {})
         if "productRef" in node:
             return self.objects.get(node["productRef"], {}).get("isa") == "XCSwiftPackageProductDependency"
         file = self.objects.get(node.get("fileRef"), {})
+        if file.get("sourceTree") in ("SDKROOT", "DEVELOPER_DIR"):
+            return re.fullmatch(r"(?:Platforms/iPhoneOS\.platform/.+\.sdk/)?System/Library/Frameworks/\w+\.framework", file.get("path", ""))
         return re.fullmatch(r"Pods_\w+\.framework|libPods-.+\.a", file.get("path", "")) and file.get("sourceTree") == "BUILT_PRODUCTS_DIR"
 
     def app_target(self):
