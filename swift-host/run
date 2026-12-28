@@ -72,7 +72,10 @@ ASKS_ICU = [
 ]
 
 TRACED = tuple(f" {name}" for name in ASKS_ICU)
-LINK_ICU = ["-Xlinker", "-u", "-Xlinker", "swift_host_icu"]
+DEVICE = [f"--defsym=$s20FoundationEssentials{name}V{part}=swift_host_{name[1:].lower()}"
+          for name in ("6Locale", "8Calendar") for part in ("7currentACvgZ", "19autoupdatingCurrentACvgZ")]
+# The defsyms put the locale and calendar of the device in place of Foundation's. See Currency.swift.
+LINK_ICU = [part for flag in ("-u", "swift_host_icu", *DEVICE) for part in ("-Xlinker", flag)]
 
 
 def asks_icu(traced):
@@ -296,7 +299,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
     if plan := getattr(args, "packages", None):
         from thirdparty import Packages
 
-        packages = Packages(plan)
+        packages = Packages(plan, getattr(args, "package_language", None))
     # The app and its packages share one host.
     shared_texts = [*texts, *(packages.texts() if packages else ())]
     combine = combine_sources(b"\n".join(shared_texts))
@@ -401,7 +404,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         version = toolchain(compiler, clang)
         host_inputs = [*module, *combine, *native, plugin, *(one_library.SOURCES if pooled else [])]
         stamps = [p.stat().st_ctime_ns for p in [*host_inputs, *sources]]
-        config = ["SwiftUI", host_flags, object_flags, host_objects, exported, *([hot_host.parent.name] if pooled and hot_host else [])]
+        config = ["SwiftUI", host_flags, object_flags, host_objects, exported, *([hot_host.parent.name] if pooled and hot_host else []), *(DEVICE if pooled else [])]
         host = key(fingerprints(host_inputs), config, version)
         files = fingerprints(sources)
         config = [host, args.view, app_flags, *support.identity(), *(packages.identity() if packages else ())]
@@ -439,7 +442,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         if parallel and (archiver := shutil.which("ar") or shutil.which("llvm-ar")):
             compile_source([archiver, "rcs", staging / "SwiftUI.a", *(staging / name for name in host_objects)])
         if pooled:
-            one_library.build(compile_source, compiler, clang, staging, [staging / name for name in ("Batch.o", *host_objects, "Combine.o")], hot_host)
+            one_library.build(compile_source, compiler, clang, staging, [staging / name for name in ("Batch.o", *host_objects, "Combine.o")], DEVICE, hot_host)
         if initial != entries():
             raise ValueError("Host changed during compilation; rerun")
         return staging
@@ -531,6 +534,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
                 work.rename(previous)
             if support:
                 support.install(tmp)
+            if packages:
+                packages.install(tmp)
             with alone(target):
                 if not target.exists():
                     tmp.rename(target)
@@ -944,6 +949,7 @@ def run(argv):
     parser.add_argument("--timeout", type=int, default=10, help="Seconds allowed per app process")
     parser.add_argument("--resources", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--packages", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--package-language", help=argparse.SUPPRESS)
     parser.add_argument("--binary", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--web", metavar="ENGINE", help=argparse.SUPPRESS)
     parser.add_argument("--web-project", type=Path, help=argparse.SUPPRESS)

@@ -22,7 +22,7 @@ class SwiftForms(unittest.TestCase):
             proc = subprocess.run(
                 [ROOT / "vphone", "swift", "Root.swift", "--view", "Root", "--checks", "checks.json",
                  "--output", "out", "--jobs", "1"],
-                cwd=work, env=dict(os.environ, LC_ALL=locale, TZ="UTC"), capture_output=True, text=True, timeout=60,
+                cwd=work, env=dict(os.environ, LC_ALL=locale, LANG="", TZ="UTC"), capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(proc.returncode, 1 if failure else 0, proc.stdout + proc.stderr)
             run = work / "out/swift-host/0001"
@@ -346,6 +346,33 @@ struct Root: View {
     }
 }
 """, [["tap", "Add"], ["expect", "Count 1"], ["did", "haptic", "notification success"], ["did", "haptic", "impact light"]])
+
+    def test_device_region(self):
+        source = """
+@MainActor let money: NumberFormatter = {
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .currency
+    return formatter
+}()
+struct Root: View {
+    private let day = Date(timeIntervalSince1970: 1_790_000_000)
+    @State private var price = 5.0
+    var body: some View {
+        VStack {
+            Text(verbatim: "\\(Locale.current.identifier) \\(Locale.autoupdatingCurrent.identifier) \\(Calendar.current.firstWeekday)")
+            Text(verbatim: money.string(from: 1234.5) ?? "none")
+            Text(verbatim: "\\(day.formatted(date: .numeric, time: .omitted)), \\(12.5.formatted(.currency(code: "USD")))")
+            Text(verbatim: 12.5.formatted(.currency(code: "EUR").locale(Locale(identifier: "de_DE"))))
+            TextField("Price", value: $price, formatter: money)
+        }
+    }
+}
+"""
+        for locale in ("", "C.UTF-8"):
+            self.run_form(source, [["expect", "en_US en_US 1"], ["expect", "$1,234.50"], ["expect", "9/21/2026, $12.50"], ["expect", "12,50\u00a0€"],
+                                   ["value", "Price", "$5.00"]], locale=locale)
+        self.run_form(source, [["expect", "de_DE de_DE 2"], ["expect", "1.234,50\u00a0€"], ["expect", "21.9.2026, 12,50\u00a0$"],
+                               ["value", "Price", "5,00\u00a0€"]], locale="de_DE.UTF-8")
 
     def test_relative_dates(self):
         self.run_form(r"""

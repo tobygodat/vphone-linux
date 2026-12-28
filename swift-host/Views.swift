@@ -384,7 +384,7 @@ extension View {
     public func bold() -> some View { modify { $0.bold = $0.bold ?? true } }
     @ViewBuilder public func foregroundColor(_ color: Color?) -> some View {
         if let color {
-            modify { if $0.foreground == nil, $0.paint == nil { $0.foreground = color } }
+            modify { $0.style(.color(color)) }
         } else { self }
     }
     public func background(_ color: Color) -> some View {
@@ -638,7 +638,8 @@ public struct Toggle: View, Primitive {
         // Read when placed, so that a change redraws the toggle and not the body it is written in.
         body = Group { tree in
             if let maker = tree.environment.toggleMaker { return tree.render(maker.make(label, isOn)) }
-            let toggle = tree.render(label.control("toggle", views, value: isOn.wrappedValue ? "on" : "off") { isOn.wrappedValue.toggle() })
+            let set = Reading.again(after: { isOn.wrappedValue = $0 })
+            let toggle = tree.render(label.control("toggle", views, value: isOn.wrappedValue ? "on" : "off") { set(!isOn.wrappedValue) })
             guard tree.environment.hidesLabels else { return toggle }
             return toggle.map { node in
                 var node = node
@@ -657,10 +658,10 @@ public struct TextField: View, Primitive {
     }
     @_disfavoredOverload public init(_ title: some StringProtocol, text: Binding<String>) {
         let title = String(title)
-        node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }) }
+        node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: Reading.again(after: { text.wrappedValue = $0 })) }
     }
     init(_ title: String, shown: @escaping () -> String, submit: (() -> Void)? = nil, enter: @escaping (String) -> Void) {
-        node = { Node(kind: "field", title: title, value: shown(), enter: enter, extras: submit.map { NodeExtrasBox(NodeExtras(submit: $0)) }) }
+        node = { Node(kind: "field", title: title, value: shown(), enter: Reading.again(after: enter), extras: submit.map { NodeExtrasBox(NodeExtras(submit: $0)) }) }
     }
     public var body: Group { return Group { _ in [node()] } }
 }
@@ -764,7 +765,7 @@ public struct ForEach: View, Primitive {
         nodes = edits?.mark(nodes, offset, at: tree.path + [.item(id)]) ?? nodes
         if tree.namesCells { for index in nodes.indices { nodes[index].cell = Cell(id, of: nil, in: nodes[index].cell) } }
         if tree.namesRows {
-            if nodes.count != 1 { Host.unsupported = "Picker needs one Text per ForEach option." }
+            if nodes.count != 1 { Host.unsupported = "Picker needs one Text or Label per ForEach option." }
             let tag = tagsAreOffsets ? AnyHashable(offset) : id
             for i in nodes.indices { nodes[i].tag = nodes[i].tag ?? tag }
         }

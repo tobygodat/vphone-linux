@@ -432,6 +432,7 @@ def package_plan(args):
         return None, []
     data = json.loads(path.read_text())
     args.package_notes = data["notes"]
+    args.package_language = getattr(args, "language", None) or args.selection.source
     args.problems = [*getattr(args, "problems", ()), *(f"package {name}: {why}" for name, why in data["problems"].items())]
     return (path if data["modules"] else None), [path, *(Path(folder) for folder, _ in data["packages"].values())]
 
@@ -486,7 +487,7 @@ def host_command(args, output, resources, project=None):
     if resources:
         command.extend(["--resources", resources])
     if plan:
-        command.extend(["--packages", plan])
+        command.extend(["--packages", plan, "--package-language", args.package_language])
     return command
 
 

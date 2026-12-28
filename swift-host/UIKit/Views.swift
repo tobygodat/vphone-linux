@@ -287,6 +287,18 @@ public enum UIModalPresentationStyle: Int, Sendable {
     open var shouldAutorotate: Bool { true }
     open func setNeedsUpdateOfSupportedInterfaceOrientations() {}
 
+    open var modalPresentationStyle = UIModalPresentationStyle.automatic
+    open var modalTransitionStyle = UIModalTransitionStyle.coverVertical
+    open var isModalInPresentation = false
+    private var popover: UIPopoverPresentationController?
+    open var popoverPresentationController: UIPopoverPresentationController? {
+        if popover == nil, modalPresentationStyle == .popover { popover = UIPopoverPresentationController(self) }
+        return popover
+    }
+    open var preferredStatusBarStyle: UIStatusBarStyle { .default }
+    open var prefersStatusBarHidden: Bool { false }
+    open func setNeedsStatusBarAppearanceUpdate() {}
+
     open func addChild(_ child: UIViewController) {
         child.removeFromParent()
         children.append(child)

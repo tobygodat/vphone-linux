@@ -184,6 +184,9 @@ REWRITES = [
     # The host's Button is not generic, because every label is a Group.
     (re.compile(r"\bButton<[\w.]+>(?=\()"), "Button"),
 ]
+# The host stands for an iPhone simulator. Packages choose their own way on Linux, so this is only for an app's files.
+CONDITION = re.compile(r"^[ \t]*#(?:if|elseif)\b.*", re.M)
+PLATFORM = re.compile(r"\b(?:os|targetEnvironment)\(\s*(iOS|Linux|simulator)\s*\)")
 
 
 def managed(text):
@@ -230,14 +233,18 @@ def bought(text):
     return re.sub(r"^(\s*(?:@\w+\s+)?import StoreKit)\b(?!\.)", r"\1; import struct StoreKit.Transaction", text, count=1, flags=re.M)
 
 
-def rewrite(text):
-    """The source as Linux can compile it, or the same text if nothing in it needs that."""
+def rewrite(text, phone=False):
+    """The source as Linux can compile it, or the same text if nothing in it needs that. With `phone`, `#if` sees an iPhone simulator."""
     text = bought(managed(text))
-    if not any(pattern.search(text) for pattern, _ in REWRITES):
+    if not any(pattern.search(text) for pattern, _ in REWRITES) and not (phone and PLATFORM.search(text)):
         return text
     masked = re.sub(COMMENT_OR_STRING, lambda match: re.sub(r"[^\n]", " ", match[0]), text, flags=re.S)
     parts, end = [], 0
-    for start, stop, new in sorted((m.start(), m.end(), new) for pattern, new in REWRITES for m in pattern.finditer(masked)):
+    edits = [(m.start(), m.end(), new) for pattern, new in REWRITES for m in pattern.finditer(masked)]
+    if phone:
+        edits += [(line.start() + m.start(), line.start() + m.end(), "false" if m[1] == "Linux" else "true")
+                  for line in CONDITION.finditer(masked) for m in PLATFORM.finditer(line[0])]
+    for start, stop, new in sorted(edits):
         gap = re.sub(r"[^\n]", " ", text[start + len(new):stop])
         parts += [text[end:start], new, gap]
         end = stop
@@ -266,7 +273,7 @@ class Support:
     def __init__(self, sources, compiled=None, package=None):
         texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in sources}
         text = "\n".join(texts.values())
-        self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old)) != old}
+        self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old, phone=True)) != old}
         self.rewritten_digests = {str(path): hashlib.sha256(text.encode()).hexdigest() for path, text in self.rewritten.items()}
         self.compiled = compiled
         self.modules = needed(text)
@@ -304,6 +311,14 @@ class Support:
         if not (self.symbols and self.symbols.is_file()):
             self.symbols = None
         self.symbols_digest = self.symbols and hashlib.sha256(self.symbols.read_bytes()).hexdigest()
+
+    def add(self, names):
+        """Modules that a package needs for its resources."""
+        for name in dict.fromkeys(names):
+            if name not in self.modules:
+                self.modules.append(name)
+        if "VPhoneStrings" in self.modules and "VPhoneNumbers" in self.modules:
+            self.modules.remove("VPhoneNumbers")
 
     @property
     def flags(self):
