@@ -259,6 +259,10 @@ public func word(_ n: Int) -> String {
         built = self.run_app(plan, "asked")
         self.assertTrue(built["ok"], built)
 
+    def test_a_package_takes_its_way_without_security(self):
+        self.source.write_text("#if canImport(Security) && canImport(Combine)\nimport Security\n#endif\n")
+        self.assertEqual(thirdparty.portable(self.source), "#if false && canImport(Combine)\nimport Security\n#endif\n")
+
     def test_what_is_not_swift_is_refused(self):
         with self.assertRaisesRegex(ValueError, "package Words is not only Swift: words.c"):
             thirdparty.Packages(self.package(**{"Sources/Words/words.c": "int n;"}))

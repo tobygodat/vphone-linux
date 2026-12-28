@@ -31,6 +31,8 @@ RETYPED = [
     (re.compile(r"\bNSMutableString\(\)"), "NSMutableString(capacity: 0)"),
     (re.compile(r"\bFoundation\.(?=URLSession|URLRequest\b|HTTPURLResponse\b)"), "FoundationNetworking."),
     (re.compile(r"\bUnmanaged\.passRetained\((\w+) as CFString\)"), r"Unmanaged.passRetained(NSString(string: \1))"),
+    # The host's Security has the keychain only. Packages that ask for it want certificates too, and have a way without.
+    (re.compile(r"\bcanImport\(Security\)"), "false"),
 ]
 
 
