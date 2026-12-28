@@ -185,6 +185,7 @@ struct Root: View {
         Text(state)
         Button("Ask") {
             print(SFSpeechRecognizer.authorizationStatus() == .notDetermined, recognizer!.isAvailable)
+            if let standard = SFSpeechRecognizer(), standard.isAvailable { print("available") }
             SFSpeechRecognizer.requestAuthorization { status in DispatchQueue.main.async { state = status == .denied ? "refused" : "allowed" } }
         }
         Button("Listen") {
@@ -200,7 +201,7 @@ struct Root: View {
     def test_there_is_no_camera(self):
         log = self.run_app("""import SwiftUI
 import AVFoundation
-final class Scanner: UIViewController, AVCaptureMetadataOutputObjectsDelegate, AVCapturePhotoCaptureDelegate {
+final class Scanner: UIViewController, @preconcurrency AVCaptureMetadataOutputObjectsDelegate, AVCapturePhotoCaptureDelegate {
     private let session = AVCaptureSession()
     override func viewDidLoad() {
         super.viewDidLoad()
