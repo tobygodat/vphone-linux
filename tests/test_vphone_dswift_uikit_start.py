@@ -172,11 +172,11 @@ class Start(unittest.TestCase):
     def test_selectors_call_the_methods_they_name(self):
         log, error = self.run_app(SELECTORS, [
             ["tap", "Ping"], ["tap", "Press"], ["expect", "Count 1"], ["tap", "Tick"], ["expect", "Count 11"],
-            ["tap", "Stop"], ["tap", "Ping"], ["tap", "Stop all"], ["tap", "Ping"]])
+            ["tap", "Stop"], ["tap", "Ping"], ["tap", "Stop all"], ["tap", "Ping"], ["expect", "Count 11"]])
         self.assertIsNone(error)
         self.assertEqual([line for line in log if line.startswith(("kept", "short"))], [
             "short gone", "kept heard ping me", "kept old ping", "kept special", "short gone", "kept special", "short gone"])
-        _, error = self.run_app(SELECTORS, [["tap", "Wrong"]], status=1)
+        _, error = self.run_app(SELECTORS, [["tap", "Wrong"], ["expect", "Count 0"]], status=1)
         self.assertIn("Model can't run the selector save", error)
 
     def test_a_scene_delegate_starts_in_apples_order(self):
