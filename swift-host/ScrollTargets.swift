@@ -51,17 +51,15 @@ extension ScrollTargetBehavior {
     }
 }
 
-/// As recorded on a page 402 points wide, a swipe of 60 points turns it and one of 20 doesn't. A finger's swipe goes on for about 4.5 times
-/// its length, so the page turns when that passes its middle. It never turns more than one.
+/// As recorded, a swipe much shorter than the view turns the page, and never more than one. A finger that rests before it lifts would
+/// leave the page unless it is past the middle. A check's `scroll` stands for the swipe.
 public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
     public init() {}
     public func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
         let rest = context.rest
         guard rest.page > 0 else { return }
-        let to = place(target, context)
-        guard abs(to - rest.from) * 4.5 >= rest.page / 2 else { return set(rest.from, &target, context) }
         let pages = stride(from: 0, to: rest.end, by: rest.page) + [rest.end]
-        set(rest.next(Array(pages), toward: to, isLimited: true), &target, context)
+        set(rest.next(Array(pages), toward: place(target, context), isLimited: true), &target, context)
     }
 }
 

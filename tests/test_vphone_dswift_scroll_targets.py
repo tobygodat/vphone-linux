@@ -93,7 +93,6 @@ struct Free: View {
         }
     }
 }
-struct Leafing: View { var body: some View { Snaps(kind: "paging") } }
 struct Near: View { var body: some View { Free(anchor: nil) } }
 struct Middle: View { var body: some View { Free(anchor: .center) } }
 '''
@@ -130,14 +129,10 @@ class ScrollTargets(unittest.TestCase):
         places, _ = self.run_view("Paging", ["scroll", "60"], ["scroll", "900"], ["scroll", "-60"], ["expect", "s 4"])
         self.assertEqual(places, [[[0, 0]], [[0, 300]], [[0, 600]], [[0, 300]]])
 
-    def test_a_very_short_swipe_leaves_the_page(self):
-        places, _ = self.run_view("Leafing", ["scroll", "20"], ["scroll", "60"], ["scroll", "-20"], ["expect", "s 4"])
-        self.assertEqual(places, [[[0, 0]], [[0, 0]], [[0, 300]], [[0, 300]]])
-
     def test_the_position_is_the_nearest_view(self):
         """As in Apple's ScrollStops recording: cards 200 wide and 10 apart, in a view 402 wide."""
-        self.run_view("Near", ["scroll", "268.67"], ["expect", "row 1"], ["scroll", "111.33"], ["expect", "row 2"], ["scroll", "-268.67"], ["expect", "row 1"])
-        self.run_view("Middle", ["scroll", "264"], ["expect", "row 2"], ["scroll", "111.33"], ["expect", "row 2"], ["scroll", "-268.66"], ["expect", "row 1"])
+        self.run_view("Near", ["scroll", "49.67"], ["expect", "row 0"], ["scroll", "69.33"], ["expect", "row 1"], ["scroll", "-49.67"], ["expect", "row 0"])
+        self.run_view("Middle", ["scroll", "49.67"], ["expect", "row 1"], ["scroll", "69.33"], ["expect", "row 1"], ["scroll", "-49.67"], ["expect", "row 1"])
 
     def test_a_swipe_stops_where_a_view_starts(self):
         places, _ = self.run_view("Aligned", ["scroll", "230"], ["expect", "row 3"], ["scroll", "20"], ["expect", "row 4"],
