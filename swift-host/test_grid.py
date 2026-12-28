@@ -311,6 +311,80 @@ struct Panel: View {
         self.assertEqual(set(drawing), {"items", "svg"})
         self.assertIn('width="200"', drawing["svg"])
 
+    def test_only_an_asked_step_is_filmed(self):
+        self.serve(self.moving())
+        self.settled()
+
+        def go(number, revision, film):
+            reply = self.request("/step", {"session": number, "revision": revision, "step": ["tap", "Go"], "film": film})
+            self.assertEqual("film" in reply, film)
+            return reply
+        go(1, 1, False)
+        go(1, 2, True)
+        film = self.request("/film/1/3")
+        self.request("/film/1/3", status=404)
+        self.assertAlmostEqual(len(film["shots"]), 31, delta=1)
+        self.assertIsNone(film["loop"])
+        go(1, 3, True)
+        go(1, 4, False)
+        self.request("/film/1/4", status=404)
+        self.request("/film/1/5", status=404)
+        self.request("/film/9/1", status=404)
+        reply = go(2, 1, True)
+        first, *later = self.request("/film/2/2")["shots"]
+        self.assertAlmostEqual(len(later), 30, delta=1)
+        for shot in later:
+            for index, line in shot.items():
+                first[int(index)] = line
+        (drawing,) = reply["drawings"].values()
+        self.assertEqual("\n".join(first), drawing["svg"])
+        self.assertEqual(self.request("/steps/2"), [["tap", "Go"]])
+        self.finish()
+
+    def moving(self):
+        source = self.root / "Moving.swift"
+        source.write_text("""import SwiftUI
+@main struct Moving: App { var body: some Scene { WindowGroup { Bar() } } }
+struct Bar: View {
+    @State var on = false
+    var body: some View {
+        Button("Go") { withAnimation(.linear(duration: 0.5)) { on.toggle() } }
+        Color.red.frame(width: on ? 200 : 100, height: 20)
+    }
+}
+""")
+        return source
+
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_the_open_app_plays_its_animation(self):
+        self.serve(self.moving())
+        with sync_playwright() as api:
+            browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+            page = browser.new_page()
+            problems = []
+            page.on("pageerror", lambda error: problems.append(str(error)))
+            page.goto(self.origin + "/#2")
+            width = "() => +document.querySelector('#picture rect[height=\"20\"]').getAttribute('width')"
+            go = page.locator("#screen").get_by_role("button", name="Go")
+            go.click()
+            page.wait_for_function(f"() => {{ const w = ({width})(); return w > 110 && w < 190; }}")
+            page.wait_for_function(f"() => ({width})() === 200")
+            go.click()
+            page.wait_for_function(f"() => {{ const w = ({width})(); return w > 110 && w < 190; }}")
+            page.keyboard.press("Escape")
+            expect(page.locator("dialog")).to_be_hidden()
+            page.wait_for_timeout(700)
+            self.assertEqual(page.locator("#picture").inner_html(), "")
+            page.emulate_media(reduced_motion="reduce")
+            page.evaluate("location.hash = 2")
+            with page.expect_response("**/step") as answer:
+                go.click()
+            self.assertNotIn("film", answer.value.json())
+            page.wait_for_function(f"() => ({width})() === 200")
+            self.assertEqual(problems, [])
+            browser.close()
+        self.finish()
+
     def test_input_errors(self):
         for args, message in [
             ([], "one source per app"), ([self.source, "--sessions", "0"], "--sessions"),
