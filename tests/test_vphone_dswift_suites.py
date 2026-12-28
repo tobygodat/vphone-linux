@@ -1,6 +1,7 @@
 """Check the Swift runner's JSON object boundaries and ordered batch reports."""
 
 import json
+import platform
 import runpy
 import shutil
 import subprocess
@@ -11,6 +12,32 @@ from pathlib import Path
 from unittest.mock import patch
 
 HOST = Path(__file__).resolve().parents[1] / "swift-host"
+SHOP = """import Foundation
+import SwiftUI
+
+enum Catalog {
+    static let started = DispatchSemaphore(value: 0)
+    static let name: String = {
+        started.signal()
+        Thread.sleep(forTimeInterval: 0.05)
+        return "Pears"
+    }()
+}
+
+@main struct Shop: App { var body: some Scene { WindowGroup { Shelf() } } }
+
+struct Shelf: View {
+    @State private var name = "Empty"
+    var body: some View {
+        Text(name)
+        Button("Open") {
+            Thread.detachNewThread { Catalog.started.wait(); _ = Catalog.name }
+            let found = Catalog.name
+            DispatchQueue.main.async { name = found }
+        }
+    }
+}
+"""
 
 
 class SwiftSuites(unittest.TestCase):
@@ -19,6 +46,7 @@ class SwiftSuites(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.checks = Path(tmp.name) / "checks.json"
         self.output = Path(tmp.name) / "results"
+        self.source = Path(tmp.name) / "Shop.swift"
 
     def invoke(self, text, status):
         self.checks.write_text(text)
@@ -57,6 +85,33 @@ class SwiftSuites(unittest.TestCase):
             with self.subTest(tail=tail):
                 self.assertIn("error", self.invoke(first + tail, 2))
                 self.assertFalse(self.output.exists())
+
+    def write_shop(self):
+        self.source.write_text(SHOP)
+        steps = [["tap", "Open"], ["eventually", "Pears", "2000"]]
+        self.checks.write_text(json.dumps({"open": steps, "again": steps}))
+
+    def check_shared_value(self, *command, folder):
+        """A forked app must be able to wait for Swift's locks and to use the main queue."""
+        process = subprocess.run(
+            [*command, "--repeat", "20", "--jobs", "4", "--timeout", "5", "--output", self.output],
+            capture_output=True, text=True, check=False, cwd=folder,
+        )
+        self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+        self.assertEqual(json.loads(process.stdout)["scenarios"], 40)
+
+    def test_threads_that_wait_for_one_static_value(self):
+        self.write_shop()
+        self.check_shared_value(HOST / "run", self.source, "--checks", self.checks, folder=self.source.parent)
+
+    @unittest.skipUnless(platform.machine() in ("x86_64", "aarch64"), "packing needs 64-bit Linux")
+    def test_threads_that_wait_for_one_static_value_in_a_packed_app(self):
+        self.write_shop()
+        folder = self.source.parent
+        subprocess.run([HOST.parent / "vphone", "swift", self.source, "--checks", self.checks, "--pack", folder / "shop.tar.xz"],
+                       check=True, capture_output=True)
+        subprocess.run(["tar", "xf", "shop.tar.xz"], cwd=folder, check=True)
+        self.check_shared_value(folder / "vphone-check/run", "--json", folder=folder)
 
     @patch.object(sys, "path", [str(HOST), *sys.path])
     def test_reuse_only_identical_screens_in_a_batch(self):
