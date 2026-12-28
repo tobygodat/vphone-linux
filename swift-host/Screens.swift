@@ -73,9 +73,10 @@ public struct ButtonRole: Equatable, Sendable {
 
 /// Where an item goes in the bars of a navigation screen.
 public struct ToolbarItemPlacement: Equatable, Sendable {
-    enum Slot: String { case leading, title, trailing, bottom, keyboard, search, lowSearch, background }
+    enum Slot: String { case leading, title, subtitle, trailing, bottom, keyboard, search, lowSearch, background }
     let slot: Slot
     let name: String
+    var isSecondary: Bool { name == "secondaryAction" }
 
     public static let automatic = Self(slot: .trailing, name: "automatic")
     public static let principal = Self(slot: .title, name: "principal")
@@ -90,6 +91,7 @@ public struct ToolbarItemPlacement: Equatable, Sendable {
     public static let cancellationAction = Self(slot: .leading, name: "cancellationAction")
     public static let destructiveAction = Self(slot: .trailing, name: "destructiveAction")
     static let search = Self(slot: .search, name: "search")
+    static let subtitle = Self(slot: .subtitle, name: "subtitle")
     static let lowSearch = Self(slot: .lowSearch, name: "lowSearch")
     static let background = Self(slot: .background, name: "background")
     public static let bottomBar = Self(slot: .bottom, name: "bottomBar")
@@ -127,9 +129,14 @@ struct BarItem {
     func apply(_ bar: ToolbarPlacement, in items: [BarItem], to row: inout Node)
 }
 
+/// The step that drags one view onto another. Drops.swift sets it, so that only apps with such views link that file.
+@MainActor enum DropStep { static var perform: (([String], [Node], ViewTree) -> String?)? }
+
 /// What changes the look of every bar. BarStyles.swift sets it, so that only apps with such a setting link that file.
 @MainActor enum BarStyling {
     static var navigation: ((inout Node) -> Void)?, tabs: ((inout Node) -> Void)?
+    /// The menu for secondary items. OverflowMenu.swift sets it.
+    static var overflow: ((Group) -> Group)?
 }
 
 extension Node {
@@ -145,8 +152,12 @@ extension Node {
             // Items without a placement stand left of the other trailing ones.
             let all = items.filter { $0.placement.slot == slot }
             let here = all.filter { !$0.isInner } + all.filter(\.isInner)
-            let shared = here.filter { $0.placement == .automatic } + here.filter { $0.placement != .automatic && $0.placement != .confirmationAction }
-            for (group, isProminent) in [(shared, false), (here.filter { $0.placement == .confirmationAction }, true)] where group.contains(where: { !$0.nodes.isEmpty }) {
+            // As recorded in OverflowMenus and ToolbarPlaces, the "More" menu is the last of these and stands left of a pinned item.
+            let pinned = here.filter { $0.placement == .topBarPinnedTrailing }
+            let shared = here.filter { $0.placement == .automatic }
+                + here.filter { $0.placement != .automatic && $0.placement != .confirmationAction && !$0.placement.isSecondary && $0.placement != .topBarPinnedTrailing }
+                + here.filter(\.placement.isSecondary)
+            for (group, isProminent) in [(shared, false), (here.filter { $0.placement == .confirmationAction }, true), (pinned, false)] where group.contains(where: { !$0.nodes.isEmpty }) {
                 var node = Node(kind: "row", children: group.flatMap(\.nodes).map { item in
                     guard item.isDone else { return item }
                     var item = item

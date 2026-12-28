@@ -24,8 +24,8 @@ Exit codes: 0 when every chosen case matches, 1 when one does not, 2 when nothin
 
 | Result | Meaning |
 | --- | --- |
-| match | Every compared screen and printed line agrees |
-| matches, colors not compared | The same, but the recording also has colors, which nobody looked at. Not a full match, so the exit code is 1 |
+| match | Every compared screen, color and printed line agrees |
+| matches, colors not compared | The same, but the recording also has colors, and at least one was not read here. Not a full match, so the exit code is 1 |
 | differs | The line names the step, the item, our value and Apple's. A second line means that both the screens and the printed lines differ |
 | does not compile | Starts with the first name that the host lacks. `--json` lists every name the compiler reported |
 | crashed, timed out | Never a match, even if everything before it agreed |
@@ -43,7 +43,9 @@ Each run that includes Studio also plays a step that is wrong on purpose. If the
 - Programs without a view run by themselves. Our Combine moves its timers only while a check waits, so `Clock.swift` keeps them moving in these programs. A program that needs more than Foundation and Combine is built with our other modules, such as UIKit or SwiftData.
 - On screens with positions, elements are put in the recorder's order, top to bottom and then left to right. Text that is drawn but missing from the accessibility tree is left out, because Apple's recordings come from that tree. Without positions, elements stay in source order. In a stack whose children overlap or differ in height, that order can differ from Apple's without a real difference.
 - A case with no app at all, such as ColorValues, gets the web engine's default profile instead of iOS. Its primary, secondary, accent and dark gray colours differ for that reason only.
-- The host has no pixels, so a step that records a color is skipped. Such a recording never counts as a full match, and the result says how many colors were left out.
+- Some recordings hold colors, each read from one point of the iPhone's screen or from the letters of a text. With `chromium` on PATH, `colors.py` draws our screen at the same 3 pixels per point and reads the same place with the recorder's own code. A color may be off by 8 of 255, because iOS darkens glass towards its edges, and that of letters by 16. A point also counts as right if the color is there within 1 point, as for positions. On an edge, where one pixel holds a part of both sides, so does a mix of two colors that are there within 1 point. Colors after the first other difference are not judged.
+- Without Chromium, and with the web engine, colors are left out. Such a recording never counts as a full match, and the result says how many colors were left out.
+- A check that touches a disabled view or one without hit testing fails here, and so does `adjust` on a slider without steps. On iOS nothing happens then. If the recording shows no change after such a step, it counts as done.
 - `["tap", "Add", "2"]` taps the second control with that name. Checks of your own can't do that: they need one control with the name.
 - Apple's recordings hold what VoiceOver reads. So symbols without a label, views with `accessibilityHidden(true)` and the label of a stepper are left out, a switch without its label counts as a button and a toggle, and the buttons of a disabled stepper count as enabled.
 - A recording that doesn't belong to its source and steps files is refused.

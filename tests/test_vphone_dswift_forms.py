@@ -280,6 +280,51 @@ struct Root: View {
               ["value", "Fourth", "on"], ["expect", "false false true"]])
         self.assertIn('"tint": "orange"', json.dumps(frames[0]["tree"]))
 
+    def test_field_styles_of_an_app(self):
+        frames = self.run_form(r"""
+struct Boxed: TextFieldStyle {
+    let tint: Color
+    @State private var edits = 0
+    func _body(configuration: TextField<Self._Label>) -> some View {
+        HStack {
+            Image(systemName: "magnifyingglass")
+            configuration.textFieldStyle(.plain)
+            Button("Count") { edits += 1 }
+            Text(verbatim: "count \(edits)")
+        }.padding(10).background(tint, in: .capsule)
+    }
+}
+struct Padded: TextFieldStyle {
+    func _body(configuration: TextField<Self._Label>) -> some View { configuration.padding(16).background(Color.yellow) }
+}
+extension TextFieldStyle where Self == Boxed {
+    static func boxed(_ tint: Color) -> Self { Boxed(tint: tint) }
+}
+struct Root: View {
+    @State private var first = ""
+    @State private var second = ""
+    @State private var third = 0
+    @FocusState private var focus: Int?
+    var body: some View {
+        VStack {
+            TextField("First", text: $first).textFieldStyle(.boxed(.green)).focused($focus, equals: 1)
+            VStack {
+                TextField("Second", text: $second).textFieldStyle(RoundedBorderTextFieldStyle())
+                TextField("Third", value: $third, format: .number).focused($focus, equals: 3)
+            }.textFieldStyle(Padded())
+            Text(verbatim: "\(first) \(second) \(third) \(focus ?? 0)")
+        }.onSubmit { first = "sent" }.defaultFocus($focus, 3)
+            .onKeyPress(.return) { .handled }.onKeyPress(keys: [.upArrow, "a"]) { $0.key == "a" ? .handled : .ignored }
+            .accessibilityActions { Button("Later") {} }
+    }
+}
+""", [["expect", "  0 3"], ["enter", "First", "a"], ["expect", "a  0 1"], ["tap", "Count"], ["expect", "count 1"], ["enter", "Second", "b"],
+              ["enter", "Third", "7"], ["expect", "a b 7 3"], ["submit", "First"], ["expect", "sent b 7 0"], ["expect", "count 1"]])
+        tree = json.dumps(frames[0]["tree"])
+        self.assertEqual(tree.count('"green"'), 1)
+        self.assertEqual(tree.count('"yellow"'), 1)
+        self.assertEqual(tree.count('"textFieldStyle": "roundedBorder"'), 1)
+
     def test_the_scene_becomes_active_after_the_first_screen(self):
         """As recorded in LaunchPhase."""
         self.run_form(r"""
@@ -342,6 +387,10 @@ struct Root: View {
                 .sensoryFeedback(trigger: count) { _, new in new > 3 ? .increase : nil }
             Text(verbatim: "Count \(count)").help("How often").drawingGroup().drawingGroup(opaque: true, colorMode: .linear)
         }
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .contentShape([.interaction, .accessibility], .buttonBorder).contentShape(.buttonBorder)
+        .presentationSizing(.page).presentationSizing(.fitted.sticky(horizontal: true))
+        .menuOrder(.fixed).privacySensitive()
         .persistentSystemOverlays(.hidden)
     }
 }

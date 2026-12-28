@@ -99,6 +99,7 @@ extension ViewTree {
         // In a list that is edited, no link opens. iOS says so only of those with a destination.
         let isShut = section != nil && EditState.mode(in: self).wrappedValue.isEditing
         var nodes = render(Button.styled(role: nil, label: label, views, isLink: true, action: isShut ? {} : tap))
+        if section != nil { for index in nodes.indices { nodes[index].content = nodes[index].content?.map { $0.opening(nodes[index].tap) } } }
         if destination == nil && value == nil || destination != nil && isShut { for index in nodes.indices { nodes[index].disabled = true } }
         return nodes
     }
@@ -427,5 +428,22 @@ extension View {
             offer(tree)
             return tree.render(group)
         }
+    }
+}
+
+extension Node {
+    /// In a list, a button without a style in the label of a link opens the link, as recorded in NestedButtons.
+    fileprivate func opening(_ link: (() -> Void)?) -> Node {
+        var node = self
+        if kind == "button", style == nil, !isGesture, !isLink { node.tap = link }
+        node.children = children?.map { $0.opening(link) }
+        node.steps = steps.map { step in
+            switch step {
+            case .behind(let nodes, let alignment): .behind(nodes.map { $0.opening(link) }, alignment)
+            case .front(let nodes, let alignment): .front(nodes.map { $0.opening(link) }, alignment)
+            default: step
+            }
+        }
+        return node
     }
 }

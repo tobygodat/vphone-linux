@@ -163,6 +163,9 @@ struct Reports {
 
     fileprivate(set) var nodes: [Node] = []
     fileprivate var result = Group([])
+    fileprivate final var environment = EnvironmentValues()
+    /// Whether the body asked for all of the environment. Then any change in it runs the body again.
+    fileprivate final var readsAll = false
     fileprivate var reports = Reports()
     fileprivate var choices = 0
     fileprivate var kept: [[Identity]: AnyObject] = [:]
@@ -202,6 +205,12 @@ struct Reports {
     fileprivate func runBody(in tree: ViewTree) {}
     /// Hands on values that a view further out passed down.
     fileprivate func take(_ environment: EnvironmentValues, in tree: ViewTree) {}
+
+    /// The values around this view, for a style that chooses by them.
+    final func readEnvironment() -> EnvironmentValues {
+        readsAll = true
+        return environment
+    }
 
     func reader(for part: Reading.Part) -> Reader {
         if let reader = part == .body ? readers.body : readers.result { return reader }
@@ -327,7 +336,6 @@ struct Reports {
 private final class ViewRecord<V: View>: Record {
     private var view: V
     private var cells: [AnyObject] = []
-    private var environment: EnvironmentValues
     private var readsEnvironment = false
     #if VPHONE_EVENTUALLY
     private var mover: Mover?
@@ -335,8 +343,8 @@ private final class ViewRecord<V: View>: Record {
 
     init(_ view: V, key: [Identity], depth: Int, parent: Record?, in tree: ViewTree) {
         self.view = tree.isStill ? Inputs.fresh(view) : Inputs.unshared(view)
-        environment = tree.environment
         super.init(key: key, depth: depth, parent: parent)
+        environment = tree.environment
         attach(in: tree)
     }
 
@@ -370,6 +378,7 @@ private final class ViewRecord<V: View>: Record {
         guard self.environment.storage !== environment.storage else { return }
         self.environment = environment
         resultChanged = true
+        if readsAll { bodyChanged = true }
         guard readsEnvironment else { return }
         let outer = Reading.record
         defer { Reading.record = outer }
@@ -408,6 +417,8 @@ private final class ViewRecord<V: View>: Record {
     private(set) var level = PresentationSlot()
     /// Whether the views being built belong to a navigation screen, which has bars.
     var hasBars = false
+    /// Whether the views being built are items of a bar, where a `Label` shows only its icon.
+    var isInBar = false
     /// The `TabView` whose tabs are being built, and the tag of the view being built.
     var tabs: Source?
     var tag: AnyHashable?
@@ -739,15 +750,15 @@ private final class ViewRecord<V: View>: Record {
 
     /// Builds a screen of its own. Returns the screens that it shows over itself.
     func separately(_ slot: PresentationSlot, _ id: AnyHashable, _ content: () -> Void) -> [Node] {
-        let (outer, start) = ((level, screen, reports.preferences, hasBars, tabs, tag, namesRows, windows), reports.end)
-        (level, screen, reports.preferences, hasBars, tabs, tag, namesRows, windows) = (slot, nil, PreferenceValues(), false, nil, nil, false, false)
+        let (outer, start) = ((level, screen, reports.preferences, hasBars, isInBar, tabs, tag, namesRows, windows), reports.end)
+        (level, screen, reports.preferences, hasBars, isInBar, tabs, tag, namesRows, windows) = (slot, nil, PreferenceValues(), false, false, nil, nil, false, false)
         path.append(.presented(id))
         let list = section
         section = nil
         defer {
             section = list
             path.removeLast()
-            (level, screen, reports.preferences, hasBars, tabs, tag, namesRows, windows) = outer
+            (level, screen, reports.preferences, hasBars, isInBar, tabs, tag, namesRows, windows) = outer
         }
         content()
         return reports.removePresented(since: start)

@@ -58,6 +58,44 @@ public struct ScrollEdgeEffectStyle: Hashable, Sendable {
     public static let automatic = Self(name: "automatic"), hard = Self(name: "hard"), soft = Self(name: "soft")
 }
 
+/// What the shape of a view's content counts for.
+public struct ContentShapeKinds: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let interaction = Self(rawValue: 1), dragPreview = Self(rawValue: 2), contextMenuPreview = Self(rawValue: 4)
+    public static let hoverEffect = Self(rawValue: 8), focusEffect = Self(rawValue: 16), accessibility = Self(rawValue: 32)
+}
+
+public struct MenuOrder: Equatable, Hashable, Sendable {
+    private let name: String
+    public static let automatic = Self(name: "automatic"), priority = Self(name: "priority"), fixed = Self(name: "fixed")
+}
+
+/// How large a sheet is where there is room around it. On an iPhone, a sheet is as wide as the screen.
+public protocol PresentationSizing {}
+public struct AutomaticPresentationSizing: PresentationSizing, Sendable { public init() {} }
+public struct PagePresentationSizing: PresentationSizing, Sendable { public init() {} }
+public struct FormPresentationSizing: PresentationSizing, Sendable { public init() {} }
+public struct FittedPresentationSizing: PresentationSizing, Sendable { public init() {} }
+extension PresentationSizing where Self == AutomaticPresentationSizing { public static var automatic: Self { Self() } }
+extension PresentationSizing where Self == PagePresentationSizing { public static var page: Self { Self() } }
+extension PresentationSizing where Self == FormPresentationSizing { public static var form: Self { Self() } }
+extension PresentationSizing where Self == FittedPresentationSizing { public static var fitted: Self { Self() } }
+extension PresentationSizing {
+    public func fitted(horizontal: Bool, vertical: Bool) -> some PresentationSizing { self }
+    public func sticky(horizontal: Bool = false, vertical: Bool = false) -> some PresentationSizing { self }
+}
+
+public struct TabBarMinimizeBehavior: Hashable, Sendable {
+    private let name: String
+    public static let automatic = Self(name: "automatic"), onScrollDown = Self(name: "onScrollDown")
+    public static let onScrollUp = Self(name: "onScrollUp"), never = Self(name: "never")
+}
+public struct PresentationContentInteraction: Equatable, Sendable {
+    private let name: String
+    public static let automatic = Self(name: "automatic"), resizes = Self(name: "resizes"), scrolls = Self(name: "scrolls")
+}
+
 public enum ColorRenderingMode: Sendable { case nonLinear, linear, extendedLinear }
 
 extension View {
@@ -65,6 +103,17 @@ extension View {
     public func textContentType(_ type: UITextContentType?) -> some View { self }
     public func help(_ text: Text) -> some View { self }
     @_disfavoredOverload public func help(_ text: some StringProtocol) -> some View { self }
+    /// Only matters to a finger, a pointer, or the picture of a view in a long press or drag.
+    public func contentShape(_ kind: ContentShapeKinds, _ shape: some Shape, eoFill: Bool = false) -> some View { self }
+    /// The tab bar keeps its size when a page scrolls.
+    public func tabBarMinimizeBehavior(_ behavior: TabBarMinimizeBehavior) -> some View { self }
+    /// Whether a finger on a sheet's content first scrolls it or makes the sheet larger.
+    public func presentationContentInteraction(_ behavior: PresentationContentInteraction) -> some View { self }
+    public func presentationSizing(_ sizing: some PresentationSizing) -> some View { self }
+    /// A menu lists its items in the order of the code.
+    public func menuOrder(_ order: MenuOrder) -> some View { self }
+    /// Only hidden on the lock screen and in widgets.
+    public func privacySensitive(_ sensitive: Bool = true) -> some View { self }
     public func persistentSystemOverlays(_ visibility: Visibility) -> some View { self }
 
     /// Every row is on the screen, so nothing scrolls. On an iPhone, indicators show only while it does.

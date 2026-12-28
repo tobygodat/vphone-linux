@@ -42,6 +42,239 @@ class Bars(unittest.TestCase):
         list(layout.checked(tree))
         return {item["title"]: item["rect"] for item in layout.positions(tree)}
 
+    def test_tabs_take_their_values_from_the_type_of_the_selection(self):
+        self.exercise("""
+            enum Place: String, CaseIterable { case home, search, more }
+            struct Root: View {
+                @State private var place = Place.search
+                @State private var other: Place? = .home
+                @State private var isOptional = false
+                @AppStorage("tabs") private var customization: TabViewCustomization
+                var body: some View {
+                    if isOptional {
+                        TabView(selection: $other) {
+                            Tab("Home", systemImage: "house", value: .home) { Text("other \\(other?.rawValue ?? "none")") }
+                            Tab("More", systemImage: "gear", value: Place.more) { Text("more \\(other?.rawValue ?? "none")") }
+                        }
+                    } else {
+                        TabView(selection: $place) {
+                            Tab("Home", systemImage: "house", value: .home) { Button("Turn") { isOptional = true } }.customizationID("home")
+                            Tab(value: .search, role: .search) { Text("at \\(place.rawValue)") }
+                            ForEach(Place.allCases.suffix(1), id: \\.self) { place in Tab("Last", systemImage: "gear", value: place) { Text("last") } }
+                        }.tabViewCustomization($customization)
+                    }
+                }
+            }
+        """, [["expect", "at search"], ["tap", "Last"], ["expect", "last"], ["tap", "Home"], ["tap", "Turn"], ["expect", "other home"],
+              ["tap", "More"], ["expect", "more more"]])
+
+    def test_an_overflow_menu_stands_in_the_bar(self):
+        self.exercise("""
+            struct Root: View {
+                @State private var isOn = false
+                var body: some View {
+                    NavigationStack {
+                        Text(isOn ? "on" : "off").toolbar {
+                            ToolbarItem { Button("Add") {} }.visibilityPriority(.high)
+                            ToolbarOverflowMenu { Toggle("Totals", isOn: $isOn) }
+                        }
+                    }
+                }
+            }
+        """, [["tap", "More"], ["tap", "Totals"], ["expect", "on"]])
+
+    def test_a_bar_item_without_the_shared_background_has_no_glass(self):
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var isShown = true
+                var body: some View {
+                    NavigationStack {
+                        Text("Page").toolbar {
+                            ToolbarItem(placement: .topBarLeading) { Button("One") {} }
+                            ToolbarItem(placement: .topBarLeading) { Button("Two") {} }
+                                .sharedBackgroundVisibility(isShown ? .visible : .hidden)
+                            ToolbarItem(placement: .topBarTrailing) { Button("Turn") { isShown.toggle() } }
+                        }
+                    }
+                }
+            }
+        """, [["tap", "Turn"], ["tap", "Two"], ["expect", "Two"]])
+        before, after = (render(trees[step], phone=True) for step in (0, 1))
+        places = self.places(trees[1])
+        self.assertGreater(places["Two"][0], places["One"][0] + places["One"][2])
+        glasses = [re.findall(r'<rect x="[-0-9.]+" y="[-0-9.]+" width="[-0-9.]+" height="44"', picture) for picture in (before, after)]
+        self.assertEqual([len(found) for found in glasses], [2, 2])
+        self.assertNotEqual(*glasses)
+
+    def test_labels_of_bar_buttons_with_a_look_of_their_own(self):
+        """The places are those of BarLabels, except that the plain button at the end is 40 high there and starts at 64."""
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var page = 0
+                var pill: some View { Text("Save").bold().foregroundColor(.white).padding(10).background(Color.green).frame(height: 30).cornerRadius(15) }
+                @ViewBuilder var item: some View {
+                    switch page {
+                    case 0: Button {} label: { pill }
+                    case 1: Button {} label: { Image(systemName: "plus").frame(width: 60, height: 60).accessibilityLabel("Save") }
+                    case 2: Button {} label: { Text("Save").padding(.horizontal, 20) }
+                    case 3: Button("Save") {}.padding(.horizontal, 20)
+                    case 4: Button("Save") {}.background(Color.green)
+                    default: Button {} label: { pill }.buttonStyle(.plain)
+                    }
+                }
+                var body: some View {
+                    NavigationStack {
+                        Button("Next") { page += 1 }.toolbar { ToolbarItem(placement: .topBarTrailing) { item } }
+                    }
+                }
+            }
+        """, [["expect", "Save"], *[["tap", "Next"]] * 5])
+        boxes, trees = [], list(trees.values())
+        self.assertEqual(len(trees), 6)
+        for tree in trees:
+            place, = [item["rect"] for item in layout.positions(tree) if "Save" in (item["title"], item.get("label"))]
+            boxes.append(place)
+        # Texts are the width of "Save" here, and 24 points of room beside it.
+        for box, (right, height, room) in zip(boxes, ((382, 36, 44), (382, 36, None), (382, 36, 64), (362, 36, 24), (382, 36, 24), (382, 36, 20))):
+            self.assertAlmostEqual(box[0] + box[2], right, delta=0.7)
+            self.assertAlmostEqual(box[3], height, delta=0.7)
+            if room is None:
+                self.assertAlmostEqual(box[2], 64, delta=0.7)
+            else:
+                self.assertAlmostEqual(box[2] - room, 38, delta=3)
+        for index, shown in enumerate((True, False, False, False, True, True)):
+            self.assertEqual("#34c759" in render(trees[index], phone=True), shown)
+
+    def test_a_view_above_the_tab_bar(self):
+        """The places are those of the recording BottomAccessory."""
+        _, trees = self.exercise("""
+            struct Shown: View {
+                @Environment(\\.tabViewBottomAccessoryPlacement) private var placement
+                var body: some View {
+                    HStack { Text(placement == .expanded ? "Playing" : "Other"); Spacer(); Button("Stop") {} }.padding(.horizontal, 14)
+                }
+            }
+            struct Root: View {
+                @State private var isOn = true
+                var body: some View {
+                    TabView {
+                        Tab("Home", systemImage: "house") { Button("Turn") { isOn.toggle() } }
+                        Tab("Other", systemImage: "star") { Text("Second") }
+                    }
+                    .tabViewBottomAccessory(isEnabled: isOn) { Shown() }
+                }
+            }
+        """, [["tap", "Turn"], ["absent", "Playing"], ["tap", "Turn"], ["tap", "Other"], ["expect", "Playing"]])
+        with_view, without = self.places(trees[0]), self.places(trees[1])
+        for name, apples in (("Playing", (35, 748.83, 55, 20.33)), ("Stop", (331.33, 749, 35.67, 20)), ("Home", (25, 795, 176, 54)), ("Other", (201, 795, 176, 54))):
+            for ours, theirs in zip(with_view[name], apples):
+                self.assertAlmostEqual(ours, theirs, delta=1.7)
+        self.assertEqual([without[name][0] for name in ("Home", "Other")], [111, 197])
+        self.assertAlmostEqual(without["Turn"][1] - with_view["Turn"][1], 28, delta=0.4)
+
+    def test_a_pinned_item_stands_right_of_the_overflow_menu(self):
+        """The places are those of OverflowMenus."""
+        _, trees = self.exercise("""
+            struct Root: View {
+                var body: some View {
+                    NavigationStack {
+                        Text("Page").toolbar {
+                            ToolbarItem(placement: .topBarPinnedTrailing) { Button("Settings", systemImage: "gear") {} }
+                            ToolbarOverflowMenu { Button("About", systemImage: "info") {} }
+                            ToolbarItem(placement: .topBarLeading) { Button("Both", systemImage: "star") {}.labelStyle(.titleAndIcon) }
+                        }
+                    }
+                }
+            }
+        """, [["expect", "More"], ["expect", "Settings"], ["tap", "More"], ["expect", "About"]])
+        self.assertGreater(self.places(trees[0])["Both"][2], 60)
+        places = {item.get("label") or item["title"]: item["rect"] for item in layout.positions(trees[0])}
+        for name, apples in (("More", (285, 66, 38, 36)), ("Settings", (339, 66, 43, 36))):
+            for ours, other in zip(places[name], apples):
+                self.assertAlmostEqual(ours, other, delta=0.7)
+
+    def test_toolbar_spacers_part_the_glass(self):
+        """The first bar is that of ToolbarPlaces, as wide as the texts are here."""
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var page = 0
+                var body: some View {
+                    NavigationStack {
+                        Button("Next") { page += 1 }.toolbar {
+                            ToolbarItemGroup(placement: .topBarTrailing) { Button("G1") {}; Button("G2") {} }
+                            if page == 0 { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
+                            ToolbarItem(placement: .topBarTrailing) { Button("G3") {} }
+                            ToolbarSpacer(placement: .topBarTrailing)
+                            ToolbarItem(placement: .bottomBar) { Button("B1") {} }
+                            ToolbarSpacer(page == 0 ? .flexible : .fixed, placement: .bottomBar)
+                            ToolbarItem(placement: .bottomBar) { Button("B2") {} }
+                        }
+                    }
+                }
+            }
+        """, [["expect", "G3"], ["tap", "Next"]])
+        first, second = (self.places(tree) for tree in list(trees.values())[-2:])
+        def gap(places, left, right):
+            return places[right][0] - places[left][0] - places[left][2]
+        self.assertAlmostEqual(first["G3"][0] + first["G3"][2], 382, delta=0.7)
+        self.assertAlmostEqual(gap(first, "G1", "G2"), 17, delta=1)
+        self.assertAlmostEqual(gap(first, "G2", "G3"), 20, delta=0.7)
+        self.assertAlmostEqual(gap(second, "G2", "G3"), 16, delta=0.7)
+        self.assertGreater(gap(first, "B1", "B2"), 200)
+        self.assertAlmostEqual(gap(second, "B1", "B2"), 20, delta=0.7)
+
+    def test_a_subtitle_stands_under_the_title(self):
+        """The places are those of Subtitles."""
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var page = 0
+                var next: some View { Button("Next") { page += 1 } }
+                var body: some View {
+                    NavigationStack {
+                        switch page {
+                        case 0: List { next }.navigationTitle("Large").navigationSubtitle("Below large").navigationSubtitle("Outer")
+                        case 1: List { next }.navigationTitle("Inline").navigationSubtitle("Below inline").navigationBarTitleDisplayMode(.inline)
+                        case 2:
+                            List { next }.navigationTitle("Title").navigationBarTitleDisplayMode(.inline)
+                                .navigationSubtitle(Text("A much longer subtitle that needs all of the room it can get").bold())
+                                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Save") {} } }
+                        case 3: List { next }.navigationSubtitle("Alone")
+                        default: List { Text("Row") }.navigationTitle("Outer").navigationSubtitle("")
+                        }
+                    }
+                }
+            }
+        """, [["expect", "Below large"], ["absent", "Outer"], ["tap", "Next"], ["expect", "Below inline"], ["tap", "Next"], ["tap", "Next"], ["tap", "Next"]])
+        pages = [self.places(trees[step]) for step in sorted(trees)]
+        pages = [page for index, page in enumerate(pages) if not index or page != pages[index - 1]]
+        for page, apples in zip(pages, (
+            {"Large": (16, 122.67, 90, 40.67), "Below large": (16.17, 161, 62.33, 13.33), "Next": (16, 187.33, 370, 52)},
+            {"Inline": (181.67, 67.67, 38.67, 18.33), "Below inline": (167.33, 85.67, 67.33, 14.67), "Next": (16, 151, 370, 52)},
+            {"Title": (16, 67.67, 31.67, 18.33), "A much longer subtitle that needs all of the room it can get": (16, 85.67, None, 14.67)},
+            {"Next": (16, 97, 370, 52)},
+            {"Outer": (16, 119.67, 90.33, 40.67), "Row": (16, 168, 370, 52)},
+        ), strict=True):
+            for name, place in apples.items():
+                for ours, theirs in zip(page[name], place):
+                    # A text that is cut off ends up to 4 points earlier here.
+                    if theirs is not None:
+                        self.assertAlmostEqual(ours, theirs, delta=1.1, msg=name)
+        self.assertNotIn("Alone", pages[3])
+
+    def test_a_bare_bar_item_reaches_the_margin(self):
+        """The places are those of ToolbarGroups."""
+        _, trees = self.exercise("""
+            struct Root: View {
+                var body: some View {
+                    NavigationStack {
+                        Text("Page").toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Bare") {} }.sharedBackgroundVisibility(.hidden) }
+                    }
+                }
+            }
+        """, [["expect", "Bare"]])
+        for ours, apples in zip(self.places(trees[0])["Bare"], (318, 66, 68, 36)):
+            self.assertAlmostEqual(ours, apples, delta=0.7)
+
     def test_an_item_that_shows_nothing_gets_no_glass(self):
         _, trees = self.exercise("""
             struct Root: View {
