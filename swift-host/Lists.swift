@@ -390,7 +390,7 @@ extension View {
     public func listRowInsets(_ edges: Edge.Set = .all, _ length: CGFloat?) -> some View {
         rows { row in
             for (index, edge) in [Edge.top, .leading, .bottom, .trailing].enumerated() where edges.contains(edge) {
-                row.insets[index] = row.insets[index] ?? length
+                row.insets[index] = row.insets[index] ?? length.map { Double($0) }
             }
         }
     }
