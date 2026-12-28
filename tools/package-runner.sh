@@ -10,6 +10,7 @@ if [[ $linux_only == 1 ]]; then
     extra=(
         swift-host/Batch.c
         swift-host/Combine
+        swift-host/CoreData
         swift-host/CoreGraphics
         swift-host/GRID.md
         swift-host/LivePool.c
@@ -48,6 +49,7 @@ if [[ $linux_only == 1 ]]; then
         swift-host/motion.py
         swift-host/notices/Foundation.txt
         swift-host/notices/ICU.txt
+        swift-host/notices/SwiftUIWeb.txt
         swift-host/pack.py
         swift-host/paint.py
         swift-host/preview
@@ -67,15 +69,8 @@ if [[ $linux_only == 1 ]]; then
         swift-host/responses.py
         swift-host/run
         swift-host/shades.py
+        swift-host/support
         swift-host/support.py
-        swift-host/support/Assets.swift
-        swift-host/support/MarkdownStrings.swift
-        swift-host/support/Offline.c
-        swift-host/support/RelativeDates.swift
-        swift-host/support/Responses.swift
-        swift-host/support/ScreenStrings.swift
-        swift-host/support/Storage.swift
-        swift-host/support/Strings.swift
         swift-host/text.py
         swift-host/typeset.py
         swift-host/web/Adapter.swift
