@@ -77,10 +77,6 @@ public enum DynamicTypeSize: Hashable, Comparable, Sendable, CaseIterable {
     case accessibility1, accessibility2, accessibility3, accessibility4, accessibility5
     public var isAccessibilitySize: Bool { self >= .accessibility1 }
 }
-public enum EditMode: Hashable, Sendable {
-    case inactive, transient, active
-    public var isEditing: Bool { self != .inactive }
-}
 
 @preconcurrency @MainActor public struct DismissAction {
     fileprivate let close: Close?
@@ -134,9 +130,17 @@ public struct PresentationMode {
     private let path: AnyKeyPath?
     private let read: (EnvironmentValues) -> Value
     private let isSame: (EnvironmentValues, EnvironmentValues) -> Bool
+    /// Finds a value that belongs to the place of the view, where nothing above it sets one.
+    private var find: ((ViewTree) -> Value?)?
+    private var found: Value?
     private var reader: Reader?
 
-    public init(_ path: KeyPath<EnvironmentValues, Value>) {
+    convenience init(_ path: KeyPath<EnvironmentValues, Value>, find: @escaping (ViewTree) -> Value?) {
+        self.init(path)
+        self.find = find
+    }
+
+    @_disfavoredOverload public init(_ path: KeyPath<EnvironmentValues, Value>) {
         self.path = path
         read = { $0[keyPath: path] }
         isSame = { Inputs.matches($0[keyPath: path], $1[keyPath: path]) }
@@ -159,18 +163,18 @@ public struct PresentationMode {
         isSame = { $0.object(type) === $1.object(type) }
     }
 
-    private init(copying other: Environment) { (path, read, isSame) = (other.path, other.read, other.isSame) }
+    private init(copying other: Environment) { (path, read, isSame, find) = (other.path, other.read, other.isSame, other.find) }
     func fresh() -> Environment { Environment(copying: self) }
 
     func isSame(as other: Environment) -> Bool { path == other.path }
 
     func attach(to previous: AnyObject?, in tree: ViewTree) -> AnyObject {
         let reader = Reader(isSame, tree.environment)
-        self.reader = reader
+        (self.reader, found) = (reader, find?(tree))
         return reader
     }
 
-    public var wrappedValue: Value { read(reader?.values ?? EnvironmentValues()) }
+    public var wrappedValue: Value { found ?? read(reader?.values ?? EnvironmentValues()) }
 }
 
 @preconcurrency @MainActor @propertyWrapper public final class EnvironmentObject<Object: ObservableObject>: StateProperty {
