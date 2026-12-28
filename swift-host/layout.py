@@ -818,6 +818,9 @@ class Stack(View):
 
     def place(self, x, y, width, height, draw):
         along, across = self.split((width, height))
+        if across is None:  # Views that grow then fill the row or column, as recorded in ScrollCards.
+            across = self.split(self.size(width, height))[1]
+            width, height = self.split((along, across))
         at, start = self.split((x, y))
         shares, sizes = self.proposals(along, across)
         spots = []

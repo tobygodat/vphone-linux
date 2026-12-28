@@ -325,6 +325,36 @@ class SwiftLayout(unittest.TestCase):
                          {"last": 50, "first": 60, "second": 90, "over a spacer": 30})
         self.exercise('Color.red.layoutPriority(.infinity)', [["expect", "x"]], error="Use a layout priority")
 
+    def test_views_that_grow_fill_a_column_without_a_width(self):
+        """ScrollCards on iOS 27.2: a strip with a spacer gets as wide as the long name below it, and the picture is centered above the name."""
+        tree = self.exercise("""
+            VStack {
+                ScrollView(.horizontal) { HStack(spacing: 0) { card("A"); card("B") } }
+                ScrollView(.horizontal) { LazyHStack(spacing: 0) { card("D"); card("E") } }
+                card("F").fixedSize()
+                strip("G").fixedSize()
+            } }
+            func strip(_ name: String) -> some View { HStack { Text("\\(name) 4"); Spacer(); Text("\\(name) 30 min") } }
+            func card(_ name: String) -> some View {
+                VStack(alignment: .leading) {
+                    ZStack(alignment: .bottom) {
+                        Color.blue.frame(width: 155, height: 100).accessibilityElement().accessibilityLabel("\\(name) picture")
+                        strip(name)
+                    }
+                    Text("\\(name) has a name that is much longer than its picture").font(.caption)
+                }
+                .padding(.leading, 15)
+            """, [["expect", "G 4"]])[0]
+        boxes = {item.get("label") or item["title"]: item["rect"] for item in layout.positions(tree)}
+        for name in "ABDEF":
+            left, _, wide, _ = boxes[f"{name} has a name that is much longer than its picture"]
+            picture, first, last = (boxes[f"{name} {part}"] for part in ("picture", "4", "30 min"))
+            self.assertAlmostEqual(wide, 276, delta=2)
+            self.assertAlmostEqual(first[0], left, delta=0.4)
+            self.assertAlmostEqual(last[0] + last[2], left + wide, delta=0.4)
+            self.assertAlmostEqual(picture[0] + 77.5, left + wide / 2, delta=0.4)
+        self.assertAlmostEqual(boxes["G 30 min"][0] - boxes["G 4"][0] - boxes["G 4"][2], 8, delta=0.4)
+
     def test_labels_name_controls_and_shapes(self):
         tree = self.exercise("""
             HStack {
