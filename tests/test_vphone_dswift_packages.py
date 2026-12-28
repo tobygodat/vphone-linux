@@ -155,6 +155,17 @@ class PackageTests(unittest.TestCase):
             self.assertRegex(self.run_app(broken, "four")["error"], r"package Words does not compile: 1 errors, first Words\.swift:1: cannot find type 'Strin'")
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_an_app_and_its_package_share_their_titles(self):
+        """One of them only puts numbers in texts, the other has keys to translate. Both ask for titles."""
+        app = APP.replace("Button(", 'NavigationView { Button(').replace("{ count += 1 }", '{ count += 1 }.navigationBarTitle("Greetings") }')
+        key = 'let key: LocalizedStringKey = "Count"\n'
+        for name, mine, theirs in (("app", key, ""), ("package", "", f"import SwiftUI\n{key}")):
+            with self.subTest(name):
+                self.source.write_text(app.replace("@main", 'func label(_ n: Int) -> String { "No. \\(n)" }\n' + mine + "@main"))
+                built = self.run_app(self.package(**{"Sources/Greetings/Two/Text.swift": theirs or "func unused() {}\n"}), name)
+                self.assertTrue(built["ok"], built)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_a_package_gets_icu_if_it_may_ask_it(self):
         """The app's own files name nothing that needs ICU, and the linker doesn't see that a URL does."""
         plan = self.package(**{"Sources/Words/Words.swift": """import Foundation

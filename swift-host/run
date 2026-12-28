@@ -298,7 +298,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         from thirdparty import Packages
 
         packages = Packages(plan)
-    support = Support(sources, getattr(args, "resources", None), packages.support.modules if packages else ())
+    support = Support(sources, getattr(args, "resources", None), packages.support if packages else None)
     if pooled:
         support.view_locale = True
     hot_host = getattr(args, "hot_host", False)
