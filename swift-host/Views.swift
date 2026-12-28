@@ -770,10 +770,3 @@ extension ViewTree {
         return column
     }
 }
-
-// Apple prints these three as plain numbers. Foundation on Linux names every type and field.
-extension CGPoint: @retroactive CustomDebugStringConvertible { public var debugDescription: String { "(\(x), \(y))" } }
-extension CGSize: @retroactive CustomDebugStringConvertible { public var debugDescription: String { "(\(width), \(height))" } }
-extension CGRect: @retroactive CustomDebugStringConvertible {
-    public var debugDescription: String { "(\(origin.x), \(origin.y), \(size.width), \(size.height))" }
-}
