@@ -48,6 +48,9 @@ struct Root: View {
         Text("\\(UTType.png.conforms(to: .image)) \\(UTType.png.conforms(to: .movie)) \\(UTType(filenameExtension: "jpg")!.identifier) \\(UTType.pdf.preferredMIMEType!)")
         Text("\\(UTType.donut.identifier) \\(UTType(mimeType: "image/png") == .png) \\(UTType(filenameExtension: "epub")!.preferredFilenameExtension!) \\(mime)")
         Text("\\(simd_length(simd_float2(3, 4))) \\(mix(SIMD3<Float>(0, 0, 0), float3(2, 4, 6), t: 0.5).y)")
+        Text("\\(UTType(filenameExtension: "jpg")!.preferredFilenameExtension!) \\(UTType(filenameExtension: "md")!.preferredMIMEType!) \\(UTType(mimeType: "audio/wav")!.preferredMIMEType!)")
+        Text("\\(UTType(filenameExtension: "nosuchthing")!.isDynamic) \\(UTType(filenameExtension: "nosuchthing")!.preferredFilenameExtension!) \\(UTType("public.nothing") == nil)")
+        Text("\\(UTType.folder.conforms(to: .data)) \\(UTType(filenameExtension: "png", conformingTo: .text)!.isDeclared) \\(UTType(mimeType: "text/plain") == .plainText)")
         Text(said)
         Text(opening || picking ? "open" : "closed")
         Button("Import") { opening = true }
@@ -58,6 +61,7 @@ struct Root: View {
 }
 """
         steps = [["expect", "true false public.jpeg application/pdf"], ["expect", "com.example.donut true epub image/png"], ["expect", "5.000000 2.000000"],
+                 ["expect", "jpeg text/markdown audio/vnd.wave"], ["expect", "true nosuchthing true"], ["expect", "false false true"],
                  ["tap", "Import"], ["eventually", "closed", "5000"], ["expect", "ready"], ["tap", "Several"], ["eventually", "cancelled", "5000"], ["expect", "closed"]]
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
