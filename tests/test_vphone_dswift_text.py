@@ -108,6 +108,12 @@ class SwiftText(unittest.TestCase):
             for span in spans:
                 self.assertAlmostEqual(float(span.get("textLength")), text.width(span.text, BODY), 2)
 
+    def test_rounded_text_uses_inter_where_the_system_has_no_rounded_font(self):
+        for draw in (render, layout.draw):
+            svg = ET.fromstring(draw([{"kind": "text", "title": "01:40", "fontDesign": "rounded"}], phone=True))
+            families = [element.get("font-family") for element in svg.iter() if "ui-rounded" in element.get("font-family", "")]
+            self.assertEqual(families, ["ui-rounded, Inter, sans-serif"])
+
     def test_text_that_the_serif_font_lacks(self):
         serif = text.Font(17, design="serif")
         for string in ("Привет", "Ελλάδα", "早上好", "A🎉"):
