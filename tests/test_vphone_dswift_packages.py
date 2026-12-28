@@ -316,6 +316,65 @@ public func word(_ n: Int) -> String {
         self.assertTrue(built["ok"], built)
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_names_what_only_other_devices_show(self):
+        """SwiftUINavigation, MarkdownUI and a tooltip do this. Kingfisher takes Security and ImageIO together."""
+        plan = self.package(**{"Sources/Words/Words.swift": """import ImageIO
+import Security
+import SwiftUI
+import UIKit
+
+public protocol Bindable {
+    associatedtype Value
+    @MainActor var wrappedValue: Value { get nonmutating set }
+}
+extension AccessibilityFocusState: Bindable {}
+extension AccessibilityFocusState.Binding: Bindable {}
+extension FocusedBinding: Bindable {}
+extension Button where Label == Text {
+    init(loud title: String, action: @escaping () -> Void) { self.init(action: action) { Text(title.uppercased()) } }
+}
+struct Shown: View {
+    @AccessibilityFocusState private var isRead: Bool
+    @AccessibilityFocusState private var line: Int?
+    let font: Font?, gap: CGFloat?
+    var body: some View {
+        VStack {
+            Text([Text("a").accessibilityHeading(.h1), Text("b").accessibilityTextContentType(.narrative).speechSpellsOutCharacters()].count.description)
+                .fontWidth(.condensed).font(font).padding(.top, gap).accessibilityFocused($isRead)
+            Button(loud: "read") { (isRead, line) = (true, 2) }.accessibilityFocused($line, equals: 2)
+            Rectangle().compositingGroup().luminanceToAlpha()
+        }.font(Font.body.smallCaps().width(.expanded))
+    }
+}
+final class Saver {
+    struct Full: Error {}
+    var saved = 0
+    func save() throws { saved += 1; throw Full() }
+    @MainActor @objc func keep(_ sender: UIButton) throws -> Int { saved += 10; throw Full() }
+}
+@MainActor func saves() -> Int {
+    let saver = Saver(), button = UIButton()
+    button.addTarget(saver, action: #selector(Saver.save), for: .touchUpInside)
+    button.addTarget(saver, action: #selector(Saver.keep(_:)), for: .touchUpInside)
+    button.sendActions(for: .touchUpInside)
+    return saver.saved
+}
+public func word(_ n: Int) -> String {
+    let item = [kSecClass: kSecClassGenericPassword, kSecAttrAccount: "me", kSecValueData: Data([7])] as [String: Any]
+    var found: CFTypeRef?
+    let options: CFDictionary = [kCGImageSourceShouldCache: false]
+    guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess,
+          SecItemCopyMatching([kSecClass: kSecClassGenericPassword, kSecReturnData: true] as CFDictionary, &found) == errSecSuccess, found as? Data == Data([7]),
+          CGImageSourceCreateWithData(Data(), options) != nil,
+          CGRectUnion(CGRect(x: 0, y: 0, width: 1, height: 1), CGRect(x: 2, y: 3, width: 1, height: 1)) == CGRect(x: 0, y: 0, width: 3, height: 4),
+          MainActor.assumeIsolated({ UIImage(named: "none", in: nil, with: nil) == nil && saves() == 11 }) else { return "wrong" }
+    return "Hello \\(n)"
+}
+"""})
+        built = self.run_app(plan, "others")
+        self.assertTrue(built["ok"], built)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_a_request_view_keeps_its_content_and_placeholder_apart(self):
         """The package Request asks for a TupleView of the two."""
         plan = self.package(**{"Sources/Words/RequestView.swift": """import SwiftUI

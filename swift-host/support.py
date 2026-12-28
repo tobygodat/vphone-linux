@@ -185,6 +185,7 @@ REWRITES = [
     (re.compile(r"\bfunc < ?(?=\(\s*lhs\s*:\s*NSNumber\s*,\s*rhs\s*:\s*NSNumber\s*\))"), "func _l"),
     # The host's Button is not generic, because every label is a Group.
     (re.compile(r"\bButton<[\w.]+>(?=\()"), "Button"),
+    (re.compile(r"(?<=\bextension Button) where Label == [\w.]+(?:<[^{}\n]*>)?(?=\s*\{)"), ""),
 ]
 # The host stands for an iPhone simulator. Packages choose their own way on Linux, so this is only for an app's files.
 CONDITION = re.compile(r"^[ \t]*#(?:if|elseif)\b.*", re.M)
@@ -272,7 +273,8 @@ def managed_names(text, module=None):
         f"public typealias {name} = CoreData.{name}\n" for name in COLLECTIONS
         if not re.search(rf"\b(?:class|struct|typealias)\s+{name}\b", text))
     named = re.findall(r"^[ \t]*(?:@objc\((\w+)\)\s*)?(?:(?:public|open|internal|final|@objcMembers)\s+)*class\s+(\w+)\s*:\s*NSManagedObject\b", text, re.M)
-    if classes := {name or kind: kind for name, kind in named if module or name and name != kind}:
+    # A model may name a class of another module by its Swift name too.
+    if classes := {key: kind for name, kind in named if module or name and name != kind for key in ((kind, name or kind) if module else (name,))}:
         chosen += (f"public enum _VPhoneClassNames{f'_{module}' if module else ': _ObjCClassNames'} {{\n"
                    "    public static var classes: [String: NSManagedObject.Type] { ["
                    + ", ".join(f'"{name}": {kind}.self' for name, kind in classes.items()) + "] }\n}\n")
