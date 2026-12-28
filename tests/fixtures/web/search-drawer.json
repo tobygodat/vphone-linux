@@ -1,0 +1,15 @@
+{
+    "drawer": [
+        ["enter", "Find books", "pond"],
+        ["expect", "Matches"],
+        ["tap", "Stop"],
+        ["expect", "All books"]
+    ],
+    "automatic": [
+        ["tap", "Automatic"],
+        ["enter", "Find books", "lake"],
+        ["expect", "Matches"],
+        ["tap", "Stop"],
+        ["expect", "All books"]
+    ]
+}

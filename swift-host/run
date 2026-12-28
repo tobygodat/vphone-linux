@@ -245,7 +245,9 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     ]
     parallel = len(os.sched_getaffinity(0)) > 1
     host_flags = ["-swift-version", "6", "-Osize" if parallel else "-O"]
-    object_flags = ["-j", "2", "-no-emit-module-separately"] if parallel else ["-wmo"]
+    object_flags = [
+        "-j", "2", "-enable-batch-mode", "-driver-batch-count", "2", "-Xfrontend", "-function-sections",
+    ] if parallel else ["-wmo"]
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
     from support import Support
 
@@ -267,6 +269,8 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     hot = getattr(args, "hot_build", None)
     if hot:
         app_flags.extend(hot.flags)
+    elif parallel:
+        app_flags.extend(["-Xlinker", "--gc-sections"])
     if getattr(args, "hot_host", False):
         host_flags.extend(["-D", "VPHONE_HOT"])
     if eventual:
@@ -314,9 +318,13 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
                 "-I", interface.parent, "-module-name", names,
                 "-emit-module", "-emit-module-path", interface.with_name(f"{names}.swiftmodule"), source,
             ])
+        order = module
+        if parallel:
+            by_size = sorted(module, key=lambda path: path.stat().st_size, reverse=True)
+            order = by_size[::2] + by_size[1::2]
         emit = [
             "-I", interface.parent, "-module-name", "SwiftUI", "-emit-module", "-emit-module-path", interface,
-            "-working-directory", staging, *module,
+            "-working-directory", staging, *order,
         ]
         compile_source(flags + host_flags + object_flags + ["-emit-object"] + emit)
         if not interface.is_file():
@@ -329,16 +337,20 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
             raise ValueError("Host changed during compilation; rerun")
         return staging
 
+    if host_only == "locate":
+        return entries()[0]
     with (cache / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         initial = entries()
         library, target, files, _ = initial
         if [digest for _, digest in files] != [hashlib.sha256(text).hexdigest() for text in texts]:
             raise ValueError("Source changed before compilation; rerun")
-        if host_only == "locate":
-            return library
         if not host_only and (target / "app").is_file():
             return target / "app", "hit"
+        if not host_only and not library.exists() and not os.getenv("VPHONE_HOST_STORE"):
+            import runpy
+
+            runpy.run_path(str(HERE / "cache"))["prebuilt"](library)
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             tmp = Path(temp)
             library = make_once(library, lambda: compile_host(tmp / "module"))
