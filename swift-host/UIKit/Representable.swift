@@ -78,6 +78,7 @@ private final class HostedUIView<Representable: UIViewRepresentable>: Hosted {
     override func update(_ representable: Any, _ environment: EnvironmentValues) {
         self.representable = representable as! Representable
         context.environment = environment
+        context.transaction = Self.transaction
         self.representable.updateUIView(view, context: context)
         changed()
     }
@@ -114,6 +115,7 @@ private final class HostedUIViewController<Representable: UIViewControllerRepres
     override func update(_ representable: Any, _ environment: EnvironmentValues) {
         self.representable = representable as! Representable
         context.environment = environment
+        context.transaction = Self.transaction
         controller.close = { environment.dismiss() }
         self.representable.updateUIViewController(controller, context: context)
         changed()

@@ -150,6 +150,33 @@ Coordinator.init
 make one+, false
 update nil to one+, false""".splitlines())
 
+    def test_an_update_knows_whether_its_change_is_animated(self):
+        """As in the UIViewUpdates recording in swiftui-reference."""
+        self.run_app("""import SwiftUI
+import UIKit
+struct Field: UIViewRepresentable {
+    let value: Int
+    func makeUIView(context: Context) -> UILabel { print("make", context.transaction.animation != nil); return UILabel() }
+    func updateUIView(_ view: UILabel, context: Context) { print("update", value, context.transaction.animation != nil) }
+}
+struct Screen: UIViewControllerRepresentable {
+    let value: Int
+    func makeUIViewController(context: Context) -> UIViewController { UIViewController() }
+    func updateUIViewController(_ controller: UIViewController, context: Context) { print("screen", value, context.transaction.animation != nil) }
+}
+struct Root: View {
+    @State private var value = 0
+    var body: some View { VStack {
+        Field(value: value)
+        Screen(value: value)
+        Button("Value") { value += 1 }
+        Button("Animated") { withAnimation { value += 1 } }
+    } }
+}""", [["tap", "Value"], ["pump", "700"], ["tap", "Animated"], ["pump", "700"], ["tap", "Value"], ["expect", "Value"]])
+        lines = (self.host / "0001/app.log").read_text().splitlines()
+        self.assertEqual(lines, ["make false", "update 0 false", "screen 0 false", "update 1 false", "screen 1 false",
+                                 "update 2 true", "screen 2 true", "update 3 false", "screen 3 false"])
+
     def test_controllers_load_appear_and_go_in_apples_order(self):
         """The lines come from the UIKitControllers recording in swiftui-reference."""
         trace = self.run_app("""import SwiftUI
