@@ -65,16 +65,10 @@ public final class _RemotePictures: @unchecked Sendable {
     }
 }
 
-/// The view behind `KFImage` and `WebImage`, which set its options.
+/// What `KFImage` and `WebImage` ask of the view below. They keep these and make the view in their bodies, because a view
+/// with state has to be new in each place.
 @preconcurrency @MainActor
-public struct _RemoteImage: View {
-    /// Belongs to one address, so that a view with a new one does not show the old picture.
-    private struct Outcome {
-        let url: URL
-        let picture: _RemotePicture?
-    }
-    @State private var outcome: Outcome?
-
+public struct _RemoteOptions {
     let url: URL?
     let key: String?
     public var isResizable = false
@@ -88,48 +82,61 @@ public struct _RemoteImage: View {
     public var failed: ((_RemotePicture.Failure?) -> Void)?
 
     public init(_ url: URL?, key: String? = nil) { (self.url, self.key) = (url, key) }
+}
+
+@preconcurrency @MainActor
+public struct _RemoteImage: View {
+    /// Belongs to one address, so that a view with a new one does not show the old picture.
+    private struct Outcome {
+        let url: URL
+        let picture: _RemotePicture?
+    }
+    @State private var outcome: Outcome?
+    private let options: _RemoteOptions
+
+    public init(_ options: _RemoteOptions) { self.options = options }
 
     public var body: some View {
-        let current = outcome.flatMap { $0.url == url ? $0 : nil }
+        let current = outcome.flatMap { $0.url == options.url ? $0 : nil }
         return Group {
             if let picture = current?.picture {
                 shown(picture).transition(.opacity)
-            } else if current != nil || url == nil, let failureView {
+            } else if current != nil || options.url == nil, let failureView = options.failureView {
                 ZStack { failureView() }
             } else {
                 ZStack {
-                    if let placeholder { placeholder() } else { Color.clear }
-                    if current == nil, url != nil, let indicator { indicator() }
+                    if let placeholder = options.placeholder { placeholder() } else { Color.clear }
+                    if current == nil, options.url != nil, let indicator = options.indicator { indicator() }
                 }
             }
         }
-        .task(id: url) { await load() }
+        .task(id: options.url) { await load() }
     }
 
     @ViewBuilder private func shown(_ picture: _RemotePicture) -> some View {
-        let image = changes.reduce(Image(uiImage: picture.image)) { $1($0) }
-        if isResizable { image.resizable() } else { image }
+        let image = options.changes.reduce(Image(uiImage: picture.image)) { $1($0) }
+        if options.isResizable { image.resizable() } else { image }
     }
 
     private func load() async {
-        guard let url else {
-            failed?(nil)
+        guard let url = options.url else {
+            options.failed?(nil)
             return
         }
         if outcome?.url != url { outcome = nil }
         do {
-            let picture = try await _RemotePictures.shared.load(url, key: key)
+            let picture = try await _RemotePictures.shared.load(url, key: options.key)
             guard !Task.isCancelled else { return }
-            if let fade, picture.origin == .network {
+            if let fade = options.fade, picture.origin == .network {
                 withAnimation(.linear(duration: fade)) { outcome = Outcome(url: url, picture: picture) }
             } else {
                 outcome = Outcome(url: url, picture: picture)
             }
-            succeeded?(picture)
+            options.succeeded?(picture)
         } catch {
             guard !Task.isCancelled else { return }
             outcome = Outcome(url: url, picture: nil)
-            failed?(error as? _RemotePicture.Failure ?? .session(error))
+            options.failed?(error as? _RemotePicture.Failure ?? .session(error))
         }
     }
 }
