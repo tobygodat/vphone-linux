@@ -1,3 +1,22 @@
+/// Whether a view is being built now, so that a property may take new values.
+@_spi(Storage) @MainActor public var isBuildingView: Bool { Reading.record != nil }
+
+/// Runs the work when an action has ended, before views are built again, for as long as the object it returns lives.
+@_spi(Storage) @MainActor public func whenActionsEnd(_ work: @escaping () -> Void) -> AnyObject {
+    let end = ActionEnd(work)
+    end.watch()
+    return end
+}
+
+private final class ActionEnd: Outside {
+    private let work: () -> Void
+    init(_ work: @escaping () -> Void) { self.work = work }
+    override func look() -> Bool {
+        work()
+        return false
+    }
+}
+
 /// The part that @SceneStorage and @AppStorage share.
 @_spi(Storage) @MainActor public final class Stored<Value>: StateProperty, Comparing {
     private final class Cell: Outside {
