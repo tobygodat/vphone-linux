@@ -351,7 +351,7 @@ extension Node {
                     break
                 }
                 if op == "value" {
-                    let value = control.badge.map { $0.spoken ?? $0.text } ?? control.value ?? (control.isSelected ? "selected" : nil)
+                    let value = control.badge.map { $0.spoken ?? $0.text } ?? (control.isTab ? nil : control.value) ?? (control.isSelected ? "selected" : nil)
                     guard value == step[2] else {
                         trace.failure = "Expected \(step[2].debugDescription), got \(value?.debugDescription ?? "no value")"
                         break

@@ -271,6 +271,12 @@ class Bars(unittest.TestCase):
         self.assertEqual({found[title][3] for title in ("Clear", "Inbox", "Sent", "Trash")}, {52})
         self.assertNotIn("New", found)
         self.assertIn(">New</tspan>", render(trees[0], phone=True))
+        # A tab keeps its symbol, though checks don't read it as the value.
+        mail = next(node for node in trees[6][0]["children"][-1]["children"] if node.get("title") == "Mail")
+        self.assertEqual(mail.get("value"), "envelope")
+        shown = render(trees[6], phone=True)
+        del mail["value"]
+        self.assertNotEqual(render(trees[6], phone=True), shown)
 
     def test_picker_tags_and_title_mode(self):
         _, trees = self.exercise("""

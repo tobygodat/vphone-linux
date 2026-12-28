@@ -181,6 +181,8 @@ struct Node {
     var tag: AnyHashable?
     var badge: Badge?
     var isTabs = false
+    /// A tab draws its symbol, but checks don't read it as the value, as they do for other buttons.
+    var isTab = false
     /// How to draw a picker: `menu`, `link`, `segmented`, `wheel`, or `row` for a choice in a form.
     var picker: String?
     /// The page style of a `TabView`. It shows one page, and `["swipe", ...]` calls this to turn it.

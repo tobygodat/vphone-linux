@@ -37,8 +37,7 @@
             shown = index
             visited.insert(index)
         }
-        // The symbol in a tab is not its value, as it is for other buttons.
-        for i in nodes.indices { (nodes[i].isSelected, nodes[i].badge, nodes[i].value) = (isSelected, badge?.onTab, nil) }
+        for i in nodes.indices { (nodes[i].isTab, nodes[i].isSelected, nodes[i].badge) = (true, isSelected, badge?.onTab) }
         tabs.append(Tab(tag: tag, button: nodes))
         guard visited.contains(index) else { return [] }
         let outer = (tree.tabs, tree.tag, tree.badge)
