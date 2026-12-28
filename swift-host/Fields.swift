@@ -38,6 +38,18 @@ extension TextField {
     @_disfavoredOverload public init(_ title: some StringProtocol, text: Binding<String>, prompt: Text?) {
         self.init(prompt?.title ?? String(title), text: text)
     }
+    /// Checks have no return key and no moment of editing, so neither action runs, as with `onSubmit`.
+    @_disfavoredOverload public init(
+        _ title: some StringProtocol, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void, onCommit: @escaping () -> Void
+    ) {
+        self.init(title, text: text)
+    }
+    @_disfavoredOverload public init(_ title: some StringProtocol, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void) {
+        self.init(title, text: text)
+    }
+    @_disfavoredOverload public init(_ title: some StringProtocol, text: Binding<String>, onCommit: @escaping () -> Void) {
+        self.init(title, text: text)
+    }
     /// A vertical field grows with its lines.
     @_disfavoredOverload public init(_ title: some StringProtocol, text: Binding<String>, prompt: Text? = nil, axis: Axis) {
         let title = prompt?.title ?? String(title)

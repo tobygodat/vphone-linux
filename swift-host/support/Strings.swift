@@ -326,6 +326,13 @@ extension SecureField {
 
 extension TextField {
     public init(_ key: LocalizedStringKey, text: Binding<String>, prompt: Text?) { self.init(key.text().plain, text: text, prompt: prompt) }
+    public init(
+        _ key: LocalizedStringKey, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void, onCommit: @escaping () -> Void
+    ) {
+        self.init(key, text: text)
+    }
+    public init(_ key: LocalizedStringKey, text: Binding<String>, onEditingChanged: @escaping (Bool) -> Void) { self.init(key, text: text) }
+    public init(_ key: LocalizedStringKey, text: Binding<String>, onCommit: @escaping () -> Void) { self.init(key, text: text) }
     public init(_ key: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil, axis: Axis) {
         self.init(key.text().plain, text: text, prompt: prompt, axis: axis)
     }

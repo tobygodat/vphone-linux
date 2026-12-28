@@ -341,7 +341,7 @@ private final class ViewRecord<V: View>: Record {
     /// Whether a `ForEach` gives its rows their IDs as tags, for a `Picker`.
     var namesRows = false
     /// Makes a section from a title and rows, while the views of a list are built.
-    var section: ((Node, [Node]) -> Node)?
+    var section: ((Node?, [Node]) -> Node)?
     let focusChange = Source()
     var screen: NavigationScreen?
     var rowActions: RowActing?
