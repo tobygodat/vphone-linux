@@ -271,6 +271,8 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
         app_flags.extend(hot.flags)
     elif parallel:
         app_flags.extend(["-Xlinker", "--gc-sections"])
+        if not portable and not getattr(args, "hot_host", False) and shutil.which("ld.lld"):
+            app_flags.append("-use-ld=lld")
     if getattr(args, "hot_host", False):
         host_flags.extend(["-D", "VPHONE_HOT"])
     if eventual:
