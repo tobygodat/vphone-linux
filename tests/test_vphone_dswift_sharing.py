@@ -85,3 +85,23 @@ struct Screen: View {
 }
 """, [["expect", "Seen 1000, limit 7"], ["tap", "Add"], ["expect", "Seen 2021, limit 7"], ["tap", "Send 2"], ["did", "share", "x"],
               ["expect", "Nothing for Send"]])
+
+    def test_values_that_apple_converts(self):
+        """Swift alone doesn't choose between UIColor and CGColor, and doesn't convert an optional or an array of CGFloat."""
+        trace = self.run_app(r"""
+import UIKit
+struct Root: View {
+    let side: CGFloat? = 80
+    let gaps: [CGFloat] = [4, 2]
+    var body: some View {
+        VStack {
+            Text("Shade").foregroundColor(Color(.white)).background(Color(.black))
+            Text("Wide").frame(maxWidth: side, maxHeight: side).background(Color(.clear))
+            Rectangle().stroke(style: StrokeStyle(lineWidth: 2, dash: gaps)).frame(width: side, height: side)
+        }
+    }
+}
+""", [["expect", "Shade"], ["expect", "Wide"]], "--view", "Root")
+        tree = json.dumps(trace["frames"][0]["tree"])
+        for drawn in '["limits", null, null, 80.0, null, null, 80.0', '"stroke": ["butt", "miter", 10.0, [4.0, 2.0]', '["fill", "#000000"', '"foreground": "#ffffff"':
+            self.assertIn(drawn, tree)
