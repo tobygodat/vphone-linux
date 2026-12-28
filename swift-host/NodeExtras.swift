@@ -26,6 +26,7 @@ struct NodeExtras {
     var stretch: (width: Double, height: Double)?
     var role: ButtonRole?
     var tag: AnyHashable?
+    var badge: Badge?
     /// How to draw a picker: `menu`, `link`, `segmented`, `wheel`, or `row` for a choice in a form.
     var picker: String?
     /// The page style of a `TabView`. It shows one page, and `["swipe", ...]` calls this to turn it.
@@ -149,6 +150,10 @@ extension Node {
     var tag: AnyHashable? {
         get { extras?.values.tag }
         set { if extras != nil || newValue != nil { change { $0.tag = newValue } } }
+    }
+    var badge: Badge? {
+        get { extras?.values.badge }
+        set { if extras != nil || newValue != nil { change { $0.badge = newValue } } }
     }
     var picker: String? {
         get { extras?.values.picker }

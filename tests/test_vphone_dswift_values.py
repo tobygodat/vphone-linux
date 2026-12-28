@@ -141,7 +141,15 @@ struct Root: View {
         self.assertEqual(len(frames), 8)
 
     def test_foundation_names_need_no_import_and_cost_other_apps_nothing(self):
-        self.exercise("""
+        def libraries(source, steps):
+            cache = self.base / "cache/vphone-swift-host"
+            previous = set(cache.glob("*/app"))
+            self.exercise(source, steps)
+            app, = set(cache.glob("*/app")) - previous
+            listing = subprocess.check_output(["readelf", "-Wd", app], text=True)
+            return set(re.findall(r"\[(lib\w+)\.so", listing))
+
+        formatted = libraries("""
 struct Root: View {
     let id = UUID(uuidString: "E621E1F8-C36C-495A-93FC-0C247A3E6E5F")!
     let width: CGFloat = 40
@@ -155,13 +163,18 @@ struct Root: View {
     }
 }
 """, [["expect", "1.50"], ["expect", "007"], ["expect", "e621"], ["expect", "same"]])
-        self.exercise('struct Root: View { var body: some View { Text("plain") } }', [["expect", "plain"]])
-        needs = {}
-        for app in self.base.glob("cache/vphone-swift-host/*/app"):
-            listing = subprocess.check_output(["readelf", "-Wd", app], text=True)
-            needs[b"e621" in app.read_bytes() or b"E621E1F8" in app.read_bytes()] = set(re.findall(r"\[(lib\w+)\.so", listing))
-        self.assertIn("libFoundation", needs[True])
-        self.assertNotIn("libFoundation", needs[False])
+        plain = libraries('struct Root: View { var body: some View { Text("plain") } }', [["expect", "plain"]])
+        self.assertIn("libFoundation", formatted)
+        self.assertNotIn("libFoundation", plain)
+
+    def test_shapes_do_not_load_foundation_for_their_paths(self):
+        self.exercise("""
+struct Root: View {
+    var body: some View { Text("only shapes and no paths").clipShape(Capsule()).background(Circle().stroke(.red)) }
+}
+""", [["expect", "only shapes and no paths"]])
+        app = next(app for app in self.base.glob("cache/vphone-swift-host/*/app") if b"only shapes and no paths" in app.read_bytes())
+        self.assertNotIn("libFoundation.so", subprocess.check_output(["readelf", "-Wd", app], text=True))
 
     def test_only_apps_that_may_ask_icu_link_it(self):
         root = 'struct Root: View {{ @State private var done = false; var body: some View {{ {}; Button("Go") {{ Task {{ done = true }} }}; Text(done ? "Done" : "Idle") }} }}'

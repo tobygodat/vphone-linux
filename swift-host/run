@@ -648,8 +648,8 @@ def capture(app, directory, result, drawings=None):
         result["unanswered"] = trace["unanswered"].splitlines()
     if "effects" in trace:
         for effect in trace["effects"]:
-            if effect["kind"] == "ignored":
-                result.setdefault("ignored", []).append(effect["value"])
+            if effect["kind"] in ("ignored", "reached"):
+                result.setdefault(effect["kind"], []).append(effect["value"])
             else:
                 result.setdefault("effects", []).append(effect)
     if "reached" in trace:
