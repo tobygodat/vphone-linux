@@ -244,6 +244,62 @@ struct Root: View {
                      "AVCaptureSession: there is no camera, so no picture or code ever comes"):
             self.assertIn("Not real: " + line, self.output)
 
+    def test_code_for_a_camera_finds_none(self):
+        log = self.run_app("""import SwiftUI
+import AVFoundation
+final class Camera: NSObject, AVCaptureFileOutputRecordingDelegate, AVCapturePhotoCaptureDelegate {
+    let session = AVCaptureSession(), movie = AVCaptureMovieFileOutput(), photo = AVCapturePhotoOutput()
+    func find() -> AVCaptureDevice? {
+        AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInTripleCamera, .builtInDualWideCamera, .external], mediaType: .video, position: .back).devices.first
+    }
+    func adjust(_ device: AVCaptureDevice) throws {
+        try device.lockForConfiguration()
+        defer { device.unlockForConfiguration() }
+        let format = device.activeFormat, size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+        if let range = device.formats.first(where: { $0.videoFieldOfView > 0 })?.videoSupportedFrameRateRanges.first, size.width > 0 { device.activeVideoMinFrameDuration = range.minFrameDuration }
+        if device.isFocusModeSupported(.autoFocus), device.isFocusPointOfInterestSupported { (device.focusMode, device.focusPointOfInterest) = (.autoFocus, .zero) }
+        if device.isExposureModeSupported(.custom) { device.setExposureModeCustom(duration: format.minExposureDuration, iso: format.minISO, completionHandler: nil) }
+        device.setExposureTargetBias(max(device.minExposureTargetBias, 0))
+        if device.isLockingFocusWithCustomLensPositionSupported { device.setFocusModeLocked(lensPosition: device.lensPosition) }
+        if device.hasTorch, device.isTorchAvailable { try device.setTorchModeOn(level: 1) }
+        device.ramp(toVideoZoomFactor: min(2, device.maxAvailableVideoZoomFactor), withRate: 2)
+        if device.minimumFocusDistance != -1, device.deviceType == .external { device.videoZoomFactor = 1 }
+    }
+    func turn(_ connection: AVCaptureConnection, _ device: AVCaptureDevice, _ layer: AVCaptureVideoPreviewLayer) {
+        let angle = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: layer).videoRotationAngleForHorizonLevelCapture
+        if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
+        if connection.isVideoStabilizationSupported { connection.preferredVideoStabilizationMode = .cinematic }
+        if connection.isVideoMirroringSupported { (connection.automaticallyAdjustsVideoMirroring, connection.isVideoMirrored) = (false, true) }
+    }
+    func shoot() {
+        let settings = photo.availablePhotoCodecTypes.contains(.hevc) ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc]) : AVCapturePhotoSettings()
+        photo.maxPhotoQualityPrioritization = .quality
+        settings.photoQualityPrioritization = .quality
+        print(settings.uniqueID < AVCapturePhotoSettings(from: settings).uniqueID, settings.format == nil, photo.supportedFlashModes.isEmpty)
+    }
+    func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo url: URL, from connections: [AVCaptureConnection], error: (any Error)?) {}
+    func photoOutput(_ output: AVCapturePhotoOutput, willCapturePhotoFor resolvedSettings: AVCaptureResolvedPhotoSettings) { print(resolvedSettings.uniqueID) }
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: (any Error)?) { print(photo.resolvedSettings.uniqueID) }
+}
+struct Root: View {
+    private let camera = Camera()
+    var body: some View {
+        Button("Look") {
+            print(camera.find() == nil, AVCaptureDevice(uniqueID: "a") == nil, camera.movie.isRecording, camera.movie.connection(with: .video) == nil)
+            camera.shoot()
+            let layer = AVCaptureVideoPreviewLayer(session: camera.session)
+            layer.frame = CGRect(x: 0, y: 0, width: 100, height: 200)
+            NotificationCenter.default.post(name: AVCaptureSession.wasInterruptedNotification, object: camera.session, userInfo: [AVCaptureSessionInterruptionReasonKey: 1])
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.wasInterruptedNotification)) { note in
+            let reason = (note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int).flatMap(AVCaptureSession.InterruptionReason.init)
+            print(reason == .videoDeviceNotAvailableInBackground)
+        }
+    }
+}""", [["tap", "Look"], ["expect", "Look"]])
+        self.assertEqual(log, ["true true false true", "true true true", "true"])
+        self.assertIn("Not real: AVCaptureDevice.DiscoverySession: there is no camera or microphone", self.output)
+
     def test_a_film_from_the_web_waits(self):
         log = self.run_app("""import SwiftUI
 import AVKit

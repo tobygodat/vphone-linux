@@ -1044,7 +1044,7 @@ An app that imports `AVFoundation`, `AVKit`, `AVFAudio`, `AudioToolbox`, `CoreMe
 - `AVAudioPCMBuffer` holds real samples, `AVAudioConverter` changes their rate, channels and type, and `AVAudioFile` reads and writes WAV. Other files read as silence. A converter to or from AAC is nil.
 - There are no audio units: no `AVAudioUnitTimePitch`, `AVAudioUnitReverb`, `AVAudioUnitEQ` or `AVAudioSourceNode`.
 - **Speech recognition is refused.** `SFSpeechRecognizer` answers `denied`, isn't available, and its tasks fail. There is no `SpeechAnalyzer` or `SpeechTranscriber`.
-- **There is no camera.** `AVCaptureDevice` refuses permission and has no device. `AVCaptureSession` runs without ever delivering a picture, code or photo, and its preview layer is black.
+- **There is no camera.** `AVCaptureDevice` refuses permission and has no device, so code for focus, exposure, zoom, photos and movies compiles and is never reached. `AVCaptureSession` runs without ever delivering a picture, code or photo, and its preview layer is black.
 - `AVMutableComposition` adds up the lengths of the films put into it. It has no tracks.
 - There is no `AVAudioRecorder`, `AVAssetExportSession` or `AVAssetImageGenerator`.
 
