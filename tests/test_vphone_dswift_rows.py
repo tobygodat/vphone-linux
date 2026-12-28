@@ -116,6 +116,9 @@ class SwiftRows(unittest.TestCase):
     def test_styles_headers_and_footers_have_apples_frames(self):
         self.compare("ListStyles", skip=[7])
 
+    def test_spacing_of_rows_and_sections_has_apples_frames(self):
+        self.compare("ListSpacing")
+
     def test_rows_insets_and_backgrounds_have_apples_frames(self):
         # The row of a `Label` is one element on Apple and two here.
         with patch.object(self, "run_app", lambda source, *rest, run=self.run_app: run(
@@ -163,6 +166,13 @@ class SwiftRows(unittest.TestCase):
                     self.assertEqual(len(texts), len(titles))
                     for text, title in zip(texts, titles, strict=True):
                         self.assertIn(re.sub("<[^>]*>", "", text), ("", title))
+
+    def test_lists_in_rows_out_of_view_are_not_drawn(self):
+        inner = {"kind": "column", "list": True, "listStyle": "plain", "steps": [["frame", None, 300, ["center", "center"]]],
+                 "children": [{"kind": "text", "title": "row"}]}
+        tree = [{"kind": "column", "ordered": True, "list": True, "listStyle": "plain", "children": [inner] * 6}]
+        for phone in (False, True):
+            layout.draw(tree, phone=phone)
 
     def test_unsafe_saved_lists_are_refused(self):
         row = {"kind": "text", "title": "A", "row": {"insets": [None, 1, 2, 3], "top": True, "topTint": "red"}}
