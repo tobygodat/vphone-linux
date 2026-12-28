@@ -22,6 +22,8 @@ struct NodeExtras {
     var number: (() -> Double)?
     var shape: Outline?
     var scrollAxes: Axis.Set?
+    /// How far this list or scroll view is scrolled.
+    var spot: ScrollSpot?
     /// The natural size of a resizable image that has no frame of its own.
     var stretch: (width: Double, height: Double)?
     var role: ButtonRole?
@@ -148,6 +150,10 @@ extension Node {
     var scrollAxes: Axis.Set? {
         get { extras?.values.scrollAxes }
         set { if extras != nil || newValue != nil { change { $0.scrollAxes = newValue } } }
+    }
+    var spot: ScrollSpot? {
+        get { extras?.values.spot }
+        set { if extras != nil || newValue != nil { change { $0.spot = newValue } } }
     }
     var stretch: (width: Double, height: Double)? {
         get { extras?.values.stretch }

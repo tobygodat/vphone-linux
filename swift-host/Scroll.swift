@@ -3,7 +3,11 @@ public struct ScrollView: View, Primitive {
     public let body: Group
 
     public init(_ axes: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> Group) {
-        body = content().map { [Node(kind: "scroll", children: $0, ordered: true, extras: NodeExtrasBox(NodeExtras(scrollAxes: axes)))] }
+        let content = content()
+        body = Group { tree in
+            let spot = tree.scrollSpot()
+            return [Node(kind: "scroll", children: tree.render(content), ordered: true, extras: NodeExtrasBox(NodeExtras(scrollAxes: axes, spot: spot)))]
+        }
     }
 }
 
