@@ -158,7 +158,7 @@ extension Node {
     }
 
     func leaves(disabled parent: Bool = false, tap outer: (() -> Void)? = nil) -> [Node] {
-        if isHidden { return [] }
+        if isHidden || isRedacted == true { return [] }
         let disabled = parent || self.disabled == true
         let tap = isControl ? nil : self.tap ?? outer
         // What was added after the tap gesture is not part of it.
@@ -168,7 +168,12 @@ extension Node {
             for (i, step) in steps.enumerated().reversed() { if case .behind(let nodes, _) = step { behind += nodes.flatMap { $0.leaves(disabled: disabled, tap: i < count ? tap : outer) } } }
             for (i, step) in steps.enumerated() { if case .front(let nodes, _) = step { front += nodes.flatMap { $0.leaves(disabled: disabled, tap: i < count ? tap : outer) } } }
         }
-        if let children { return behind + children.flatMap { $0.leaves(disabled: disabled, tap: tap) } + front }
+        if let children {
+            var inside = children.flatMap { $0.leaves(disabled: disabled, tap: tap) }
+            // The badge of a row such as a `Label` is the value of its text.
+            if let badge, let text = inside.firstIndex(where: { !$0.isSymbol }), inside[text].badge == nil { inside[text].badge = badge }
+            return behind + inside + front
+        }
         var leaf = self
         leaf.disabled = disabled
         if !isControl { leaf.tap = tap }
@@ -347,9 +352,12 @@ extension Node {
                     if op == "expect" { trace.failure! += root.lostItems }
                     break
                 }
-            } else if op == "swipe" || op == "move" {
+            } else if ["swipe", "move", "slide", "adjust", "pick"].contains(op) {
                 SideEffects.begin(step: trace.completed + 1)
-                if let failure = root.rowActions.map({ $0.perform(step, in: tree) }) ?? "Nothing to \(op): this screen has no list with actions" {
+                let failure = op == "swipe" || op == "move"
+                    ? root.rowActions.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no list with actions"
+                    : root.adjusting.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no slider, stepper or picker"
+                if let failure {
                     guard op == "swipe", let turn = tree.lazy.compactMap({ $0.page(showing: target) }).first else {
                         trace.failure = failure
                         break
@@ -376,8 +384,16 @@ extension Node {
                 }
                 let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
-                    ($0.tap != nil || $0.enter != nil || op == "value" && ($0.value != nil || ["progress", "dots"].contains($0.kind))) && ($0.identifier == target || $0.label == target || $0.title == target)
+                    ($0.tap != nil || $0.enter != nil || op == "value" && ($0.value != nil || $0.badge != nil || ["progress", "dots"].contains($0.kind))) && ($0.identifier == target || $0.label == target || $0.title == target)
                         && (!enabledOnly || $0.disabled != true)
+                }
+                if op == "value", matches.isEmpty, let found = root.adjusting?.value(of: target, in: tree) {
+                    guard found == step[2] else {
+                        trace.failure = "Expected \(step[2].debugDescription), got \(found?.debugDescription ?? "no value")"
+                        break
+                    }
+                    trace.completed += 1
+                    continue
                 }
                 guard matches.count == 1, let control = matches.first else {
                     let kind = enabledOnly ? "enabled control" : "control"
@@ -385,7 +401,7 @@ extension Node {
                     break
                 }
                 if op == "value" {
-                    let value = control.value ?? (control.isSelected ? "selected" : nil)
+                    let value = control.badge.map { $0.spoken ?? $0.text } ?? (control.isTab ? nil : control.value) ?? (control.isSelected ? "selected" : nil)
                     guard value == step[2] else {
                         trace.failure = "Expected \(step[2].debugDescription), got \(value?.debugDescription ?? "no value")"
                         break
@@ -471,7 +487,7 @@ extension Node {
             let current = settled(root)
             #endif
             trace.frames.removeAll(keepingCapacity: true)
-            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move"].contains(op), !sameScreen(tree, current) {
+            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move", "slide", "adjust", "pick"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current

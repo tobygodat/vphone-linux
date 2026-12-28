@@ -117,6 +117,8 @@ final class Changes: @unchecked Sendable {
     private let lock = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
     private var readers: [Reader] = []
     private var late: [Reader] = []
+    private var isOwn = false
+    private let main = pthread_self()
 
     private init() { pthread_mutex_init(lock, nil) }
 
@@ -126,14 +128,16 @@ final class Changes: @unchecked Sendable {
         defer { pthread_mutex_unlock(lock) }
         readers.append(reader)
         if again { late.append(reader) }
+        if pthread_equal(main, pthread_self()) != 0 { isOwn = true }
     }
 
-    func take() -> [Reader] {
+    /// `isOwn` tells whether the main thread made any of these changes, rather than other threads all of them.
+    func take() -> (readers: [Reader], isOwn: Bool) {
         pthread_mutex_lock(lock)
         defer { pthread_mutex_unlock(lock) }
-        guard !readers.isEmpty else { return [] }
-        defer { (readers, late) = (late, []) }
-        return readers
+        guard !readers.isEmpty else { return ([], false) }
+        defer { (readers, late, isOwn) = (late, [], false) }
+        return (readers, isOwn)
     }
 }
 

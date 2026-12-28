@@ -800,7 +800,7 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
 def leaves(tree, disabled=False, taps=False):
     """Every text and control with whether it is disabled, in drawing order. A text that can be tapped counts as a button."""
     for node in tree:
-        if node.get("hidden"):
+        if node.get("hidden") or node.get("redacted"):
             continue
         blocked = disabled or node.get("disabled", False)
         steps, own = node.get("steps", []), taps or node.get("taps", False)
@@ -810,6 +810,11 @@ def leaves(tree, disabled=False, taps=False):
                 yield from leaves(step[2], blocked, own if index < count else taps)
         if "children" in node:
             yield from leaves(node["children"], blocked, own)
+        elif node["kind"] == "slider" and "parts" in node:
+            before, after = node["parts"]
+            yield from leaves(before, blocked, own)
+            yield node, blocked
+            yield from leaves(after, blocked, own)
         elif "title" in node:
             yield {**node, "kind": "button"} if own and node["kind"] == "text" else node, blocked
         for index, step in enumerate(steps):
