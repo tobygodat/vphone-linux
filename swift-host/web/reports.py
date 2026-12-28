@@ -4,7 +4,7 @@ import re
 
 DECLARE = '\n@_silgen_name("vphone_report") private func _vphoneReport(_ call: String, _ note: String)\n'
 HEALTH = "there is no health data"
-LOCATION = "there is no location"
+LOCATION = r'\(_CoreLocationHost.locate == nil ? "there is no location" : "one simulated test location")'
 KEYCHAIN = "keychain items are kept only until the app exits"
 NETWORK = r"\(_WebNetworkStatus.note)"
 TRUST = "certificates are never checked, and none is trusted"

@@ -41,6 +41,13 @@ class WebEngine(unittest.TestCase):
         self.assertEqual(result.returncode, status, result.stdout + result.stderr)
         return result, output / "swift-host"
 
+    def test_web_location_requires_valid_coordinates(self):
+        with mock.patch.dict(os.environ):
+            for invalid in ["", "-90", "nan,1", "0,inf", "-91,1", "0,180.1", "1,2,3"]:
+                os.environ["VPHONE_WEB_LOCATION"] = invalid
+                with self.assertRaisesRegex(ValueError, "VPHONE_WEB_LOCATION"):
+                    engine.container()
+
     def test_first_build_limits_swift_jobs_by_memory_and_available_cpus(self):
         pages = {"SC_PAGE_SIZE": 4096, "SC_PHYS_PAGES": 1 << 24}
         with mock.patch.object(os, "sched_getaffinity", return_value=set(range(8)), create=True), \
@@ -91,6 +98,14 @@ class WebEngine(unittest.TestCase):
         subprocess.run(["tar", "xf", archive], cwd=self.work, check=True)
         subprocess.run([sys.executable, "-c", "import engine, symbols; engine.digest(*engine.patches.inputs())"],
                        cwd=self.work / "swift-host/web", check=True)
+
+    def test_linux_archive_includes_the_open_font_substitutes_and_licenses(self):
+        archive = self.work / "runner.tar.gz"
+        subprocess.run([ROOT / "tools/package-runner.sh", "--linux-only", archive], check=True)
+        subprocess.run(["tar", "xf", archive], cwd=self.work, check=True)
+        folder = Path("swift-host/web/additions/fonts")
+        for name in ("Jost.ttf", "BarlowCondensed-ExtraBold.ttf", "OFL-jost.txt", "OFL-barlowcondensed.txt"):
+            self.assertEqual((self.work / folder / name).read_bytes(), (ROOT / folder / name).read_bytes())
 
     def test_open_icons_supplement_the_engines_own_table(self):
         names = symbols.names("star|star|0\nstar.fill|star|1\n")
@@ -413,6 +428,15 @@ class RealEngine(WebEngine):
         self.assertNotIn("rgb(0%, 20%, 40%)", archive)
         self.assertNotIn("rgb(40%, 0%, 20%)", archive)
 
+    def test_stacked_tab_colors_follow_the_selected_tab(self):
+        checks = self.work / "tabs.json"
+        checks.write_text(json.dumps({"tabs": [["tap", "Files"], ["expect", "All files"]]}))
+        report = self.report(FIXTURE / "StackedTabs.swift", "--checks", checks)
+        for step in (0, 1):
+            svg = Path(report["output"], f"0001/{step:03}.svg").read_text()
+            for selected, normal in (("80%, 20%, 40%", "20%, 40%, 60%"), ("40%, 20%, 80%", "60%, 40%, 20%")):
+                self.assertEqual(svg.index(f"rgb({selected})") < svg.index(f"rgb({normal})"), step == 0)
+
     def test_alert_appearance_and_default_action(self):
         report = self.report(FIXTURE / "AlertPanel.swift", "--checks", FIXTURE / "alert-panel.json")
         self.assertNotIn("lenient_steps", report)
@@ -455,6 +479,12 @@ class RealEngine(WebEngine):
         self.assertEqual(svg.count('stroke="rgb(100%, 100%, 100%)"'), 5)
         self.assertGreaterEqual(svg.count('clip-rule="evenodd"'), 4)
         self.assertNotIn('<feComposite in="source" in2="destination" operator="out"', svg)
+
+    def test_swiftdata_restores_constant_attributes_in_a_new_context(self):
+        checks = self.work / "constants.json"
+        checks.write_text(json.dumps({"read": [["tap", "Save"], ["expect", "Café: 3 copies"]]}))
+        report = self.report(FIXTURE / "ConstantModel.swift", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
 
     def test_screens_of_several_views_and_tasks(self):
         report = self.report(FIXTURE / "Screens.swift", "--checks", FIXTURE / "screens.json")
@@ -543,6 +573,12 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Layers.swift", "--checks", FIXTURE / "layers.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_looping_layer_does_not_count_as_an_unfinished_request(self):
+        report = self.report(FIXTURE / "Layers.swift", "--checks", FIXTURE / "layers.json",
+                             "--responses", EXAMPLES / "Ferries/responses.json")
+        self.assertNotIn("lenient_steps", report)
+        self.assertNotIn("unanswered", report)
+
     def test_soft_shadows_blur_the_mask_but_leave_the_foreground_sharp(self):
         report = self.report(FIXTURE / "Shadows.swift", "--checks", FIXTURE / "shadows.json")
         svg = Path(report["output"], "0001/000.svg").read_text()
@@ -570,6 +606,24 @@ class RealEngine(WebEngine):
     def test_fetch_requests_follow_only_their_own_results(self):
         report = self.report(FIXTURE / "Fetches.swift", "--checks", FIXTURE / "fetches.json")
         self.assertNotIn("lenient_steps", report)
+
+    def test_unbounded_stack_ribbons_fill_their_tiles(self):
+        with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
+            report = self.report(FIXTURE / "Ribbon.swift", "--checks", FIXTURE / "ribbon.json")
+        self.assertNotIn("lenient_steps", report)
+        folder = Path(report["output"], "0001")
+        picture = (folder / "000.svg").read_text()
+        ribbons = re.findall(r'fill="url\(#linear-pattern-\d+\)" d="M ([\d.]+) [\d.]+ L ([\d.]+)', picture)
+        self.assertEqual([float(end) - float(start) for start, end in ribbons], [160, 134])
+        for frame in json.loads((folder / "trace.json").read_text())["frames"]:
+            tree = frame["tree"]
+            stops = [item["rect"][0] for item in tree if item["title"] == "Stop"]
+            for name, left, width in zip(("East", "West"), stops, (160, 134), strict=True):
+                x, _, w, _ = next(item["rect"] for item in tree if item["title"] == name)
+                self.assertAlmostEqual(x + w - left, width, delta=0.1)
+            self.assertAlmostEqual(stops[1] - stops[0], 172, delta=0.1)
+            x, _, w, _ = next(item["rect"] for item in tree if item["title"] == "A")
+            self.assertAlmostEqual(x + w / 2 - stops[1], 178, delta=0.1)
 
     def test_forms_space_sections_wrap_footers_and_align_fields(self):
         with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "390x844,0,0"}):
@@ -611,6 +665,17 @@ class RealEngine(WebEngine):
         self.assertNotIn(whole.format("0%, 0%, 100%"), kept)
         self.assertIn('fill="rgb(0%, 0%, 100%)" fill-opacity="1" d="M 0 62 L 402 62 ', kept)
 
+    def test_list_rows_clear_the_navigation_bar_even_when_the_stack_extends_under_it(self):
+        with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
+            report = self.report(FIXTURE / "ListInset.swift", "--checks", FIXTURE / "list-inset.json")
+        self.assertNotIn("lenient_steps", report)
+        frames = json.loads(Path(report["output"], "0001/trace.json").read_text())["frames"]
+        rects = [{item["title"]: item["rect"] for item in frame["tree"]} for frame in frames]
+        title = rects[1]["Stories"]
+        self.assertGreater(rects[1]["Extended"][1], title[1] + title[3])
+        self.assertEqual(rects[1]["Extended"][1], rects[0]["Regular"][1])
+        self.assertLess(rects[2]["Bleed"][1], 62)
+
     def test_window_at_launch_and_after_layout(self):
         app = self.work / "ScreenSize.swift"
         app.write_text(r"""import SwiftUI
@@ -637,6 +702,11 @@ class RealEngine(WebEngine):
                 orders = self.report(FIXTURE / "Orders.xcodeproj", "--checks", FIXTURE / "orders.json")
                 tree = json.loads(Path(orders["output"], "0001/trace.json").read_text())["frames"][0]["tree"]
                 self.assertEqual(next(item["rect"] for item in tree if item["title"] == "Orders, About"), rect)
+
+    def test_background_model_updates_invalidate_the_view_and_scene_on_main(self):
+        report = self.report(FIXTURE / "BackgroundModel.swift", "--checks", FIXTURE / "background-model.json")
+        self.assertNotIn("warnings", report)
+        self.assertNotIn("lenient_steps", report)
 
     def test_search_bars_and_message_fields_keep_their_size(self):
         with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
@@ -797,6 +867,20 @@ class RealEngine(WebEngine):
         failure = self.report(*args, checks, status=1)["results"][0]
         self.assertIn("still waiting, use eventually: GET https://api.ferries.example/v1/notice (400 ms)", failure["error"])
 
+    def test_fixed_location_requires_opt_in_and_is_reported(self):
+        checks = self.work / "location.json"
+        with mock.patch.dict(os.environ):
+            os.environ.pop("VPHONE_WEB_LOCATION", None)
+            checks.write_text(json.dumps({"location": [["tap", "Locate"], ["expect", "No location"]]}))
+            offline = self.report(FIXTURE / "Location.swift", "--checks", checks)
+            self.assertIn("CLLocationManager: there is no location", offline["reached"])
+            os.environ["VPHONE_WEB_LOCATION"] = "48.5,-2.25"
+            checks.write_text(json.dumps({"location": [["tap", "Locate"], ["eventually", "Two fixes", "1000"]]}))
+            fixed = self.report(FIXTURE / "Location.swift", "--checks", checks)
+            for call in ("CLLocationManager", "CLLocationManager.requestLocation", "CLLocationManager.startUpdatingLocation"):
+                self.assertIn(f"{call}: one simulated test location", fixed["reached"])
+            self.assertNotIn("48.5", str(fixed["reached"]))
+
     def test_response_deadlines_and_unfinished_loads(self):
         from test_vphone_dswift_responses import ANSWERS, SOURCE
 
@@ -882,6 +966,12 @@ struct Request: View {{
         self.assertEqual(positions[0], positions[-2])
         self.assertEqual(positions[1], positions[-1])
 
+    def test_async_item_loading_returns_registered_data_and_rejects_missing_types(self):
+        checks = self.work / "items.json"
+        checks.write_text(json.dumps({"load": [["eventually", "Local bytes", "500"]]}))
+        report = self.report(FIXTURE / "LocalItem.swift", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+
     def test_mixer_names_differ(self):
         report = self.report(EXAMPLES / "Mixer.swift", "--checks", EXAMPLES / "mixer.json", status=1)
         self.assertEqual(report["results"][0]["error"], 'Expected one control named "Vocals", found 0')
@@ -927,6 +1017,13 @@ struct Request: View {{
             self.assertIn('fill="rgb(100%, 21.960784%, 23.529412%)"', svg)
             self.assertIn("<mask", svg)
 
+    def test_local_names_do_not_hide_asset_colors_but_static_colors_do(self):
+        fixture = ROOT / "tests/fixtures/ResourceApp"
+        checks = self.work / "palette.json"
+        checks.write_text(json.dumps({"check": [["expect", name] for name in ("Marsh", "Paper", "Reed", "Signal")]}))
+        self.report(fixture / "CatalogNames.swift", "--view", "CatalogNames",
+                    "--resources", fixture / "Bird Log/Assets.xcassets", "--checks", checks)
+
     def test_resources_of_the_default_host(self):
         folder = ROOT / "tests/fixtures/ResourceApp"
         steps = json.loads((folder / "checks.json").read_text())["log"]
@@ -968,6 +1065,29 @@ struct Entities: View {
             "55&deg; °", "a*b* °",
         ])
 
+    def test_missing_named_fonts_report_the_face_measured_and_drawn(self):
+        app = FIXTURE / "FontChoices.swift"
+        checks = self.work / "faces.json"
+        checks.write_text(json.dumps({"faces": [["expect", "Mountain 23"]]}))
+        args = ("--view", "FontChoices", "--checks", checks)
+        fallback = self.report(app, *args)
+        self.assertCountEqual(fallback.get("reached", []), [
+            "Font.custom: Jost in place of Futura",
+            "Font.custom: Barlow Condensed ExtraBold in place of Futura-CondensedExtraBold",
+            "Font.custom: Inter in place of UnavailableSans",
+        ])
+        direct = self.work / "Bundled.swift"
+        direct.write_text(app.read_text().replace("Futura-CondensedExtraBold", "BarlowCondensed-ExtraBold")
+                          .replace("Futura", "Jost-Regular"))
+        faces = ROOT / "swift-host/web/additions/fonts"
+        bundled = self.report(direct, *args, "--resources", faces / "Jost.ttf", "--resources", faces / "BarlowCondensed-ExtraBold.ttf")
+        self.assertEqual(bundled["reached"], ["Font.custom: Inter in place of UnavailableSans"])
+        first, second = (Path(report["output"], "0001") for report in (fallback, bundled))
+        tree = json.loads((first / "trace.json").read_text())["frames"][0]["tree"]
+        self.assertEqual(tree, json.loads((second / "trace.json").read_text())["frames"][0]["tree"])
+        self.assertEqual(len({item["rect"][2] for item in tree}), 3)
+        self.assertEqual((first / "000.svg").read_text(), (second / "000.svg").read_text())
+
     def test_app_fonts_choose_a_file_for_both_measurement_and_drawing(self):
         app = self.work / "Fonts.swift"
         app.write_text("""
@@ -1004,6 +1124,13 @@ struct Fonts: View {
         svg = (folder / "000.svg").read_text()
         for right in (9, 11):
             self.assertIn(f"M 1 0 L 1 -10 L {right} -10 L {right} 0 Z", svg)
+
+    def test_swiftui_scope_preserves_utf16_text_runs_and_links(self):
+        checks = self.work / "text.json"
+        checks.write_text(json.dumps({"read": [["expect", "🎒 Café"]]}))
+        report = self.report(FIXTURE / "AttributedRuns.swift", "--view", "AttributedRuns", "--checks", checks)
+        self.assertIn("AttributedString: unsupported attributes were omitted", report["reached"])
+        self.assertIn("rgb(100%, 40%, 20%)", Path(report["output"], "0001/000.svg").read_text())
 
     def test_text_has_the_default_hosts_size(self):
         apple = json.loads((ROOT / "tests/fixtures/text.json").read_text())

@@ -4,6 +4,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -37,6 +38,12 @@ def container(*mounts, network=False):
         command += ["-v", f"{folder}:{place}:{mode[0] if mode else 'ro'}"]
     if not network:
         command.append("--network=none")
+        if "VPHONE_WEB_LOCATION" in os.environ:
+            point = os.environ["VPHONE_WEB_LOCATION"].split(",")
+            if len(point) != 2 or not all(re.fullmatch(r"[+-]?[0-9]+(?:\.[0-9]+)?", value) and abs(float(value)) <= limit
+                                          for value, limit in zip(point, (90, 180))):
+                raise ValueError("VPHONE_WEB_LOCATION needs latitude,longitude in decimal degrees, for example 48.5,-2.25")
+            command += ["-e", "VPHONE_WEB_LOCATION"]
     return command
 
 
