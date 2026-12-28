@@ -13,6 +13,34 @@ ROOT = Path(__file__).resolve().parents[1]
 DARKROOM = ROOT / "swift-host/examples/Darkroom"
 
 
+BACK = r"""
+    struct Open: View {
+        let kind: String
+        var body: some View {
+            Group {
+                switch kind {
+                case "List": List(0..<8, id: \.self) { Text("row \($0)") }
+                case "Shelf": ScrollView(.horizontal) { HStack(spacing: 0) { ForEach(0..<8, id: \.self) { Text("s \($0)").frame(width: 100, height: 200) } } }
+                case "Mine": Text("mine").gesture(DragGesture().onEnded { _ in print("mine") })
+                case "Taps": Text("taps").onTapGesture { print("tapped") }
+                case "Fixed": Text("fixed").navigationBarBackButtonHidden()
+                default: Text("Middle")
+                }
+            }
+            .navigationTitle(kind).onAppear { print("appear \(kind)") }.onDisappear { print("disappear \(kind)") }
+        }
+    }
+    struct Root: View {
+        var body: some View {
+            NavigationStack {
+                VStack { ForEach(["Plain", "List", "Shelf", "Mine", "Taps", "Fixed"], id: \.self) { kind in NavigationLink("Open \(kind)") { Open(kind: kind) } } }
+                    .navigationTitle("Home").onAppear { print("appear Home") }.onDisappear { print("disappear Home") }
+            }
+        }
+    }
+"""
+
+
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
 class SwiftNavigation(unittest.TestCase):
     @classmethod
@@ -759,6 +787,34 @@ struct Root: View {
     }
 }
 """)
+
+    @staticmethod
+    def goes(kind, name, *steps): return [["tap", f"Open {kind}"], *([op, name, way] for op, way in steps)]
+
+    def test_a_finger_goes_back(self):
+        """Apple's NavBackDrags: a slow drag goes back from 200 points on, a quick one always, and a sideways scroll view takes both."""
+        goes = self.goes
+        here, away = lambda kind: [["expect", kind], ["absent", "Home"]], [["expect", "Home"]]
+        results = self.check({
+            "near": goes("Plain", "Middle", ("drag", "190 0"), ("drag", "190 0 0.5")) + here("Plain"),
+            "far": goes("Plain", "Middle", ("drag", "200 0")) + away,
+            "quick": goes("Plain", "Middle", ("swipe", "right")) + away,
+            "list": goes("List", "row 3", ("drag", "190 0")) + here("List") + [["drag", "row 3", "220 10"]] + away,
+            "list quick": goes("List", "row 3", ("swipe", "right")) + away,
+            "shelf": goes("Shelf", "s 1", ("drag", "260 0")) + here("Shelf"),
+            "mine": goes("Mine", "mine", ("drag", "260 0")) + here("Mine"),
+            "taps": goes("Taps", "taps", ("drag", "260 0")) + away,
+        }, BACK)
+        log = (self.host / results[1]["directory"] / "app.log").read_text().splitlines()
+        self.assertEqual(log[-2:], ["appear Home", "disappear Plain"])
+
+    def test_a_finger_that_cannot_go_back_fails(self):
+        goes, rest = self.goes, [["expect", "Home"]]
+        results = self.check({
+            "left": goes("Plain", "Middle", ("swipe", "left")) + rest, "down": goes("Plain", "Middle", ("drag", "20 260")) + rest,
+            "root": [["swipe", "Home", "right"]] + rest, "fixed": goes("Fixed", "fixed", ("swipe", "right")) + rest,
+        }, BACK, status=1)
+        for result in results: self.assertIn("Nothing to", result["error"])
 
     def test_a_path_can_be_saved(self):
         self.check({"saved": [["expect", "2 true Letter b"], ["tap", "Back"], ["expect", "Number 5"]]}, """

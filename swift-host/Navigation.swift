@@ -226,7 +226,8 @@ extension ViewTree {
                 } }
                 memory.top = depth
                 if column?.holdsStack == true { return nodes }
-                let bar = navigationColumn(for: nodes, items, inherited: inherited, back: back)
+                var bar = navigationColumn(for: nodes, items, inherited: inherited, back: back)
+                if let back, !nodes.contains(where: { $0.hides(.backButton) }) { bar.turnPage = swiping(back) }
                 return [isNested ? bar.untitled : bar]
             }
             inherited = displayMode(of: nodes) ?? inherited
@@ -246,6 +247,22 @@ extension ViewTree {
             value = depth > over && depth - over <= values.count ? values[depth - over - 1] : nil
             content = above.closing { [depth, over] in memory.close(from: depth, inPath: over..<over + values.count) }
         }
+    }
+}
+
+/// Goes back with a `swipe` to the right, or with a `drag` that goes at least 200 points that way before it rests. On iOS 27.2
+/// one of 190 points stays. It may start anywhere on the screen, as recorded in NavBackDrags.
+@MainActor private func swiping(_ back: @escaping () -> Void) -> ([String]) -> String?? {
+    { step in
+        if step[0] == "drag" {
+            let way = step[2].split(separator: " ").map { Double($0) ?? .nan }
+            guard 2...3 ~= way.count, way.allSatisfy({ abs($0) <= 100_000 }), way.count == 2 || way[2] >= 0, way[0] > abs(way[1]) else { return nil }
+            if way[0] >= 200 { back() }
+        } else {
+            guard step[0] == "swipe", step[2] == "right" else { return nil }
+            back()
+        }
+        return .some(nil)
     }
 }
 
