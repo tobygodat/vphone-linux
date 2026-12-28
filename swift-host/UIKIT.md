@@ -29,7 +29,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `["did", "open", URL]` | `UIApplication.shared.open` |
 | `["did", "copy", text]` | Setting `UIPasteboard.general.string`, `.url`, `.strings` or `.urls`. A picture is `image`. |
 | `["did", "share", items]` | Showing a `UIActivityViewController`. Items are joined with a comma, and a picture is `image`. |
-| `["did", "haptic", kind]` | `impact light`, `medium`, `heavy`, `soft` or `rigid`, `notification success`, `warning` or `error`, `selection` |
+| `["did", "haptic", kind]` | `impact light`, `medium`, `heavy`, `soft` or `rigid`, `notification success`, `warning` or `error`, `selection`. SwiftUI's `.sensoryFeedback` records the same words. |
 
 `--engine web` does not have this step. The [Arm guest experiment](../experiments/arm-restore/README.md) does not build UIKit at all.
 
