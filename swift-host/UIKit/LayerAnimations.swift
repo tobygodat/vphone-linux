@@ -62,12 +62,12 @@ open class CAMediaTimingFunction: NSObject, @unchecked Sendable {
 }
 
 public protocol CAMediaTiming: AnyObject {
-    var beginTime: CFTimeInterval { get set }
-    var duration: CFTimeInterval { get set }
+    var beginTime: TimeInterval { get set }
+    var duration: TimeInterval { get set }
     var speed: Float { get set }
-    var timeOffset: CFTimeInterval { get set }
+    var timeOffset: TimeInterval { get set }
     var repeatCount: Float { get set }
-    var repeatDuration: CFTimeInterval { get set }
+    var repeatDuration: TimeInterval { get set }
     var autoreverses: Bool { get set }
     var fillMode: CAMediaTimingFillMode { get set }
 }
@@ -86,7 +86,7 @@ extension CAAnimationDelegate {
 /// A layer doesn't move here. It shows its own values at once, and an animation only takes its time and tells its delegate.
 open class CAAnimation: NSObject, CAMediaTiming, CAAction, @unchecked Sendable {
     public required override init() {}
-    open var beginTime: CFTimeInterval = 0, duration: CFTimeInterval = 0, timeOffset: CFTimeInterval = 0, repeatDuration: CFTimeInterval = 0
+    open var beginTime: TimeInterval = 0, duration: TimeInterval = 0, timeOffset: TimeInterval = 0, repeatDuration: TimeInterval = 0
     open var speed: Float = 1, repeatCount: Float = 0
     open var autoreverses = false, isRemovedOnCompletion = true
     open var fillMode = CAMediaTimingFillMode.removed
@@ -143,7 +143,7 @@ open class CASpringAnimation: CABasicAnimation, @unchecked Sendable {
     open var mass: CGFloat = 1, stiffness: CGFloat = 100, damping: CGFloat = 10, initialVelocity: CGFloat = 0
     open var allowsOverdamping = false
     /// Until the spring is within a thousandth of its end.
-    open var settlingDuration: CFTimeInterval { damping > 0 ? Double(2 * mass / damping) * 6.9 : .infinity }
+    open var settlingDuration: TimeInterval { damping > 0 ? Double(2 * mass / damping) * 6.9 : .infinity }
     override func take(from other: CAAnimation) {
         super.take(from: other)
         guard let other = other as? CASpringAnimation else { return }
@@ -185,7 +185,7 @@ open class CATransition: CAAnimation, @unchecked Sendable {
 /// Changes of layers never move by themselves here, so what is left is the block at the end.
 public final class CATransaction: NSObject {
     private final class Level {
-        var isDisabled = false, duration: CFTimeInterval = 0.25, end: TimeInterval = 0
+        var isDisabled = false, duration: TimeInterval = 0.25, end: TimeInterval = 0
         var timing: CAMediaTimingFunction?, completion: (() -> Void)?
     }
     private static let place = "vphone.CATransaction"
@@ -210,8 +210,8 @@ public final class CATransaction: NSObject {
     public class func flush() {}
     public class func lock() {}
     public class func unlock() {}
-    public class func animationDuration() -> CFTimeInterval { levels.last?.duration ?? 0.25 }
-    public class func setAnimationDuration(_ duration: CFTimeInterval) { levels.last?.duration = duration }
+    public class func animationDuration() -> TimeInterval { levels.last?.duration ?? 0.25 }
+    public class func setAnimationDuration(_ duration: TimeInterval) { levels.last?.duration = duration }
     public class func animationTimingFunction() -> CAMediaTimingFunction? { levels.last?.timing }
     public class func setAnimationTimingFunction(_ function: CAMediaTimingFunction?) { levels.last?.timing = function }
     public class func disableActions() -> Bool { levels.last?.isDisabled ?? false }

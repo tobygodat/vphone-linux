@@ -16,9 +16,9 @@ open class CADisplayLink: NSObject, @unchecked Sendable {
 
     public init(target: Any, selector: Selector) { (self.target, self.selector) = (target as AnyObject, selector) }
 
-    public private(set) var timestamp: CFTimeInterval = 0
-    public var targetTimestamp: CFTimeInterval { timestamp + interval }
-    public let duration: CFTimeInterval = 1 / 60
+    public private(set) var timestamp: TimeInterval = 0
+    public var targetTimestamp: TimeInterval { timestamp + interval }
+    public let duration: TimeInterval = 1 / 60
     open var isPaused = false { didSet { if isPaused != oldValue { restart() } } }
     open var preferredFramesPerSecond = 0 { didSet { if preferredFramesPerSecond != oldValue { restart() } } }
     open var preferredFrameRateRange = CAFrameRateRange.default { didSet { if preferredFrameRateRange != oldValue { restart() } } }

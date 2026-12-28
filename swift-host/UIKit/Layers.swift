@@ -84,7 +84,7 @@ open class CALayer: NSObject, CAMediaTiming, @unchecked Sendable {
     open var name: String?
     /// How time runs in the layer. The host does not follow it.
     open var speed: Float = 1, repeatCount: Float = 0
-    open var beginTime: CFTimeInterval = 0, duration: CFTimeInterval = 0, timeOffset: CFTimeInterval = 0, repeatDuration: CFTimeInterval = 0
+    open var beginTime: TimeInterval = 0, duration: TimeInterval = 0, timeOffset: TimeInterval = 0, repeatDuration: TimeInterval = 0
     open var autoreverses = false
     open var fillMode = CAMediaTimingFillMode.removed
     /// Around `anchorPoint`, and only what of it stays in the plane of the screen.
@@ -123,8 +123,8 @@ open class CALayer: NSObject, CAMediaTiming, @unchecked Sendable {
     /// What is on the screen is always the layer itself, because nothing moves.
     open func presentation() -> Self? { self }
     open func model() -> Self { self }
-    open func convertTime(_ time: CFTimeInterval, from layer: CALayer?) -> CFTimeInterval { time }
-    open func convertTime(_ time: CFTimeInterval, to layer: CALayer?) -> CFTimeInterval { time }
+    open func convertTime(_ time: TimeInterval, from layer: CALayer?) -> TimeInterval { time }
+    open func convertTime(_ time: TimeInterval, to layer: CALayer?) -> TimeInterval { time }
     open var backgroundColor: CGColor? { didSet { changed() } }
     open var cornerRadius: CGFloat = 0 { didSet { changed() } }
     open var cornerCurve = CALayerCornerCurve.circular { didSet { changed() } }
