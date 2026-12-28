@@ -208,14 +208,15 @@ extension View {
         }
     }
 
-    public func aspectRatio(_ aspectRatio: Double? = nil, contentMode: ContentMode) -> some View {
-        modify {
-            if let aspectRatio, !(aspectRatio.isFinite && aspectRatio > 0) {
+    public func aspectRatio(_ aspectRatio: CGFloat? = nil, contentMode: ContentMode) -> some View {
+        let ratio = aspectRatio.map { Double($0) }
+        return modify {
+            if let ratio, !(ratio.isFinite && ratio > 0) {
                 Host.unsupported = "Use a finite, positive aspect ratio."
                 return
             }
-            $0.steps.append(.aspect(aspectRatio, contentMode))
-            if aspectRatio == nil, $0.symbol?.file != nil {
+            $0.steps.append(.aspect(ratio, contentMode))
+            if ratio == nil, $0.symbol?.file != nil {
                 $0.symbol?.fit = contentMode == .fill ? .fill : nil
                 $0.sizePicture(nil, nil)
             } else { $0.ordered = true }

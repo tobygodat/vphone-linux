@@ -499,7 +499,7 @@ class PreviewTests(unittest.TestCase):
         metadata.write_text(original.replace(excluded, excluded + ' "Views/Added.swift",'))
         self.request(409, steps, **{"X-Revision": before})
         self.assertIn("Laps: 1", replay(200)["svg"])
-        metadata.write_text(original.replace("bundle.unit-test", "application"))
+        metadata.write_text(original.replace("bundle.unit-test", "application").replace('name = "Lap Book"', "name = Laps"))
         self.assertIn("one app target", replay(422)["buildError"])
         metadata.write_text(original)
         other.unlink()
@@ -552,7 +552,7 @@ class PreviewTests(unittest.TestCase):
         root = shutil.copytree(PROJECT, self.base / "Invalid project")
         bundle = root / BUNDLE
         metadata = bundle / "project.pbxproj"
-        metadata.write_text(metadata.read_text().replace("bundle.unit-test", "application"))
+        metadata.write_text(metadata.read_text().replace("bundle.unit-test", "application").replace('name = "Lap Book"', "name = Laps"))
         for args, error in [
             ([bundle, "--watch"], "one app target"),
             ([bundle, MARKET], "one .xcodeproj"),

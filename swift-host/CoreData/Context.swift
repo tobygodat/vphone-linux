@@ -148,7 +148,7 @@ open class NSManagedObjectContext: CustomStringConvertible, @unchecked Sendable 
 
     /// Tells `run` after every change and every save the context sees; `run` gets whether the
     /// change happened on the main actor (in a main-queue context).
-    func _observe(_ run: @escaping (Bool) -> Void) -> () -> Void {
+    @_spi(Storage) public func _observe(_ run: @escaping (Bool) -> Void) -> () -> Void {
         _nextObserver += 1
         let id = _nextObserver
         _observers[id] = run

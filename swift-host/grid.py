@@ -23,6 +23,7 @@ from pathlib import Path
 from live_pool import compact_pool
 from one_library import Unlinked
 from render import app_fonts, render
+from support import Support
 
 HERE = Path(__file__).resolve().parent
 RUN = runpy.run_path(str(HERE / "run"))
@@ -128,7 +129,7 @@ class Session:
         self.grid = grid
         self.number = number
         self.app = app
-        self.state = "failed" if app.error else "starting"
+        self.state = "failed" if app.error else "starting" if app.path else "building"
         self.error = app.error
         self.revision = 0
         self.change = 0
@@ -143,8 +144,10 @@ class Session:
 
     def start(self):
         with self.lock:
-            if self.stopping or self.app.error or self.grid.closing:
+            if self.stopping or self.grid.closing:
                 return
+            if self.app.error:
+                return self.update("failed", self.app.error)
             self.steps, self.joined = [], 0
             self.update("starting")
             try:
@@ -268,6 +271,8 @@ class Session:
 
     def stop(self):
         """Works during a step too: the app dies, and the thread that waits for its reply ends the session."""
+        if self.state == "building":
+            return
         self.stopping = True
         if process := self.process:
             with suppress(ProcessLookupError):
@@ -398,7 +403,6 @@ class Grid:
         self.comparison_lock = threading.Lock()
         self.compared = 0
         self.apps = apps
-        self.launchers = {app.launcher for app in apps if app.launcher}
         self.drawings = Drawings()
         self.changed = threading.Condition()
         self.change = 0
@@ -406,6 +410,14 @@ class Grid:
         share, extra = divmod(count, len(apps))
         owners = [app for i, app in enumerate(apps) for _ in range(share + (i < extra))]
         self.sessions = {number: Session(self, number, app) for number, app in enumerate(owners, 1)}
+
+    @property
+    def launchers(self):
+        return {app.launcher for app in self.apps if app.launcher}
+
+    @property
+    def building(self):
+        return any(session.state == "building" for session in self.sessions.values())
 
     def memory(self):
         sizes = {number: session.memory() for number, session in self.sessions.items()}
@@ -431,6 +443,8 @@ class Grid:
         with self.comparison_lock:
             if self.comparing:
                 return "Another run is going on."
+            if self.building:
+                return "Some apps are still being built."
             self.comparing = True
             self.comparison = Comparison(self, steps)
         self.comparison.show()
@@ -534,6 +548,8 @@ class Page(PREVIEW["Preview"]):
         elif self.path == "/open":
             if grid.comparing:
                 return self.refuse(409, "All apps are running the same steps.")
+            if session.state == "building":
+                return self.refuse(409, "This app is still being built.")
             session.open(body["steps"])
         else:
             try:
@@ -571,28 +587,63 @@ def shared_launcher(args):
     return Launcher(program, args.timeout, args.sessions)
 
 
-def build_apps(args, pooled):
+def side_by_side():
+    """How many apps to compile at once. A compiler uses about 350 MB."""
+    free = os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    with suppress(OSError, ValueError):
+        free = int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text())[1]) * 1024
+        free = min(free, int(Path("/sys/fs/cgroup/memory.max").read_text()))
+    return 2 if len(os.sched_getaffinity(0)) > 1 and free > 1536 * 1024 * 1024 else 1
+
+
+def work(sources):
+    """How much there is to compile for an app, with the modules that it needs."""
+    with suppress(OSError):
+        return sum(file.stat().st_size for file in [*sources, *Support(sources).inputs()])
+    return 0
+
+
+def build_apps(args, pooled, apps=None, ready=lambda app: None):
+    """Build the apps, the smallest first, and say when each is ready or has failed."""
     from vphone_swift import build, resolve_sources
 
-    apps = []
-    for path in args.sources:
-        app = App(len(apps) + 1, args.view or path.resolve().stem)
-        apps.append(app)
-        options = argparse.Namespace(**vars(args))
+    apps = apps or [App(number, args.view or path.resolve().stem) for number, path in enumerate(args.sources, 1)]
+    prepared = []
+
+    def failed(app, path, error):
+        print(f"{path}: {error}", file=sys.stderr)
+        app.error = PREVIEW["diagnostic"](error)
+        ready(app)
+
+    def make(app, path, options):
         print(f"Building {app.name}…", file=sys.stderr)
         try:
-            options.sources = swift_files(path)
-            resolve_sources(options)
             app.pooled = pooled
             try:
-                app.path = build(options, RUN, portable=not pooled, pooled=pooled)
+                program = build(options, RUN, portable=not pooled, pooled=pooled)
             except Unlinked:
                 print(f"{app.name} can't use the shared library, so it gets its own copy of Swift.", file=sys.stderr)
                 app.pooled = False
-                app.path = build(options, RUN, portable=True)
+                program = build(options, RUN, portable=True)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-            print(f"{path}: {error}", file=sys.stderr)
-            app.error = PREVIEW["diagnostic"](error)
+            return failed(app, path, error)
+        app.path = program
+        ready(app)
+
+    for app, path in zip(apps, args.sources, strict=True):
+        options = argparse.Namespace(**vars(args))
+        try:
+            options.sources = swift_files(path)
+            resolve_sources(options)
+            prepared.append((work(options.sources), app.number, app, path, options))
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            failed(app, path, error)
+    with ThreadPoolExecutor(side_by_side() if pooled else 1) as pool:
+        try:
+            for done in [pool.submit(make, *job) for *_, app, path, options in sorted(prepared) for job in [(app, path, options)]]:
+                done.result()
+        finally:
+            pool.shutdown(cancel_futures=True)
     if not any(app.path for app in apps):
         raise ValueError("No app compiled. Each source is one app, so pass a folder for an app with several files.")
     return apps
@@ -638,21 +689,38 @@ def serve(args):
             PREVIEW["validate"](steps)
     # Many sessions of a single app need less memory with a launcher that contains it.
     launcher = shared_launcher(args) if len(args.sources) > 1 else None
-    apps = build_apps(args, pooled=launcher is not None)
+    apps = [App(number, args.view or path.resolve().stem) for number, path in enumerate(args.sources, 1)]
+    grid = Grid(apps, args.sessions, args.timeout, recordings)
+    first = threading.Event()
+
+    def ready(app):
+        if grid.closing:
+            raise RuntimeError("The grid was closed")
+        if app.path:
+            try:
+                app.start(launcher, args.timeout, args.sessions)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                app.error = str(error)
+            first.set()
+        for session in grid.sessions.values():
+            if session.app is app:
+                starters.submit(session.start)
+
     with (
         ThreadingHTTPServer(("127.0.0.1", args.port), Page) as server,
-        ThreadPoolExecutor(min(8, args.sessions)) as pool,
+        ThreadPoolExecutor(min(8, args.sessions)) as starters,
+        ThreadPoolExecutor(1) as builder,
     ):
         server.daemon_threads = True
         server.host = f"127.0.0.1:{server.server_port}"
         server.assets = {url: ((HERE / file).read_bytes(), mime) for url, (file, mime) in ASSETS.items()}
-        for app in apps:
-            if app.path:
-                app.start(launcher, args.timeout, args.sessions)
-        grid = server.grid = Grid(apps, args.sessions, args.timeout, recordings)
+        server.grid = grid
         try:
-            for session in grid.sessions.values():
-                pool.submit(session.start)
+            builds = builder.submit(build_apps, args, launcher is not None, apps, ready)
+            builds.add_done_callback(lambda _: first.set())
+            first.wait()
+            if not any(app.path for app in apps):
+                builds.result()
             print(f"http://{server.host}/", flush=True)
             print(f"{args.sessions} live sessions. Press Ctrl+C to stop.", file=sys.stderr)
             server.serve_forever()
