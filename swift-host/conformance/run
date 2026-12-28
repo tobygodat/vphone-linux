@@ -55,7 +55,12 @@ def fetch():
             git(checkout, "init", "-q")
             git(checkout, "fetch", "-q", "--depth", "1", URL, COMMIT)
             git(checkout, "checkout", "-q", "FETCH_HEAD")
-            checkout.rename(target)
+            try:
+                checkout.rename(target)
+            except OSError:
+                # Another run with an empty cache can be faster.
+                if not target.exists():
+                    raise
     if git(target, "rev-parse", "HEAD") != COMMIT or git(target, "status", "--porcelain", "--ignored"):
         raise ValueError(f"{target} was changed. Delete it and run again")
     return target
