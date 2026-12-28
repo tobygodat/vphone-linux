@@ -587,6 +587,14 @@ class RealEngine(WebEngine):
         self.assertCountEqual(masks, [("100", "100"), ("300", "160"), ("140", "140")])
         self.assertIn('xlink:href="#glyph-', svg)
 
+    def test_controller_discovery_returns_no_mice_or_keyboard(self):
+        checks = self.work / "controllers.json"
+        checks.write_text(json.dumps({"check": [["expect", "No input hardware"]]}))
+        report = self.report(FIXTURE / "Controllers.swift", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        self.assertIn("GameController", report["stand_ins"])
+        self.assertIn("GCMouse: no input hardware is connected", report["reached"])
+
     def test_nearby_advertising_finds_no_peers_and_sending_fails(self):
         report = self.report(FIXTURE / "Peers.swift", "--checks", FIXTURE / "peers.json")
         self.assertIn("MultipeerConnectivity", report["stand_ins"])
