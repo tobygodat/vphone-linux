@@ -1,8 +1,4 @@
-#if VPHONE_EVENTUALLY
-import Foundation
-#else
 import FoundationEssentials
-#endif
 import Glibc
 #if VPHONE_COMBINE
 import Combine
@@ -10,6 +6,9 @@ import Combine
 
 @_silgen_name("swift_host_start") private func startResponses()
 @_silgen_name("swift_host_settle") private func settleResponses(_ elapsed: Int32) -> Int32
+#if VPHONE_EVENTUALLY
+@_silgen_name("swift_host_turn") private func turnMainLoop(_ seconds: Double)
+#endif
 @_silgen_name("swift_host_idle") private func idle()
 @_silgen_name("swift_host_note") private func responsesNote(_ kind: Int32) -> UnsafePointer<CChar>?
 
@@ -220,7 +219,7 @@ extension Node {
         if done(tree) { return true }
         while true {
             func turn(_ seconds: Double, until limit: Double) {
-                _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: seconds))
+                turnMainLoop(seconds)
                 now = min(limit, (clock.systemUptime - start) * 1000)
                 answered = settleResponses(Int32(now)) == 3
                 tree = AnimationEnds.nodes(of: root)
@@ -394,16 +393,16 @@ extension Node {
         var line: UnsafeMutablePointer<CChar>?
         var capacity = 0
         defer { free(line); fclose(input) }
-        let output = FileHandle(fileDescriptor: replies, closeOnDealloc: true)
+        guard let output = fdopen(replies, "w") else { throw POSIXError(.EIO) }
         var tree = settled(root)
         var trace = Trace(frames: [try Frame(step: 0, tree: tree)], failure: unsupported)
         while true {
-            try output.write(contentsOf: Data((try trace.encoded() + "\n").utf8))
+            guard fputs(try trace.encoded() + "\n", output) >= 0, fflush(output) == 0 else { throw POSIXError(.EIO) }
             idle()
             let size = getline(&line, &capacity, input)
             if size < 0 {
                 guard feof(input) != 0 else { throw POSIXError(.EIO) }
-                try output.write(contentsOf: Data("done\n".utf8))
+                guard fputs("done\n", output) >= 0, fclose(output) == 0 else { throw POSIXError(.EIO) }
                 return
             }
             guard trace.failure == nil, let line else { throw POSIXError(.EIO) }

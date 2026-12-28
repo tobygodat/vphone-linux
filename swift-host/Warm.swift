@@ -1,4 +1,4 @@
-import Foundation
+import FoundationEssentials
 import Glibc
 
 /// A small app of the host's own. `--compact` builds it before the first fork, so that sessions share what Swift
@@ -69,8 +69,6 @@ func warm() {
             control.enter?("é")
         }
         _ = try? quoted("é\n")
-        let output = FileHandle(fileDescriptor: open("/dev/null", O_WRONLY | O_CLOEXEC), closeOnDealloc: true)
-        try? output.write(contentsOf: Data("é\n".utf8))
         _ = try? JSONDecoder().decode([String].self, from: Data("[\"tap\",\"é\"]".utf8))
     }
 }
