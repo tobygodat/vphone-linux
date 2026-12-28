@@ -180,7 +180,10 @@ private let device: (size: CGSize, top: Double, bottom: Double) = {
         let known = semantics.map { $0.label + "\n" + ($0.textInput?.text ?? "") + "\n" + ($0.value ?? "") }
         let segmented = semantics.filter { $0.role == .segmented && !isTabView($0) }.map(\.frame)
         var result = painted.filter { text in
-            !known.contains { $0.contains(text.title) } && !segmented.contains { $0.contains(text.frame.origin) }
+            if text.title.hasSuffix("…"), semantics.contains(where: {
+                $0.role == .textField && $0.frame.contains(text.frame.origin) && $0.label.hasPrefix(text.title.dropLast())
+            }) { return false }
+            return !known.contains { $0.contains(text.title) } && !segmented.contains { $0.contains(text.frame.origin) }
         }
         for node in semantics { result += read(node, among: semantics, painted: painted) }
         return result

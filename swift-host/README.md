@@ -269,6 +269,26 @@ After an edit to an app with two or more files, Swift recompiles the changed fil
 
 Swift optimizes each of these files separately, so it can't inline or specialize ordinary functions across files. Code that spends its time in such calls can run slower than with whole-module optimization. Apps with one file and [packed workers](../docs/HEADLESS.md#pack-checks-for-an-offline-worker) still use `-O -wmo`.
 
+### Download a verified Linux host
+
+On a fresh Linux cache, `./vphone swift` and `./swift-host/run` can download the compiled host from [this fork’s GitHub releases](https://github.com/tobygodat/vphone-linux/releases). Your app still compiles locally. No app file or name goes into the request. To skip the network and compile everything locally:
+
+```sh
+VPHONE_HOST_DOWNLOAD=0 ./vphone swift --demo
+```
+
+The runner looks for an exact match in [prebuilt.json](prebuilt.json): host sources and build script, compiler version and executable hashes, Linux target and CPU mode. An empty file list means no release is pinned. Each release covers the pinned Swift 6.4.4 Linux toolchain on x86-64 and Arm64 with two or more CPUs. A single CPU or another build variant still works from source. Docker keeps its network disabled. The web engine uses its own build.
+
+Before opening the archive, the runner checks its SHA-256 against the checkout. The cache importer checks the module set, identity and individual files before installing either host. A missing match, failed download or failed check prints one line on standard error and the runner builds locally. A cached host needs no connection.
+
+#### Refresh the release
+
+Use a clean Linux checkout of a commit already on the fork. Docker needs two CPUs and support for both `linux/amd64` and `linux/arm64` (native or emulated). Run `./tools/release-swift-host --check /tmp/host-check` with a new directory to build and test both archives locally without publishing.
+
+For a release, sign in to GitHub CLI and run `./tools/release-swift-host --publish`. It builds from the committed files with the pinned Docker image, imports into an empty cache, checks an app against both hosts, creates a release tagged `swift-host-<commit>` on `tobygodat/vphone-linux` and writes the checksums to `swift-host/prebuilt.json`. Review and commit that file. A change to the host or compiler disables the old match automatically.
+
+Each zip has a manifest, the project and dependency notices, and two copies (ordinary and waiting) of `SwiftUI.a`, `Batch.o`, `Combine.o`, `include/SwiftUI.swiftmodule` and `include/Combine.swiftmodule`. The Swift toolchain, app, static runtime and Apple SDKs are not included. Keep the two previous releases (four older zip files) for rollbacks. Older checkouts compile locally if their release is gone.
+
 ### Start a fresh Linux worker with a compiled host
 
 On the build machine, run `./swift-host/cache export hosts.zip`. This builds any missing modules for ordinary checks and for preview or `eventually`. Keep the archive private. It contains native code, not your app, app sources, Swift toolchain or a complete build cache.
@@ -376,6 +396,9 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
 | [`import CoreData`](#core-data) | Managed objects, relationships, predicates, `@FetchRequest` and classes from the model file. Stores live in memory. No migrations, undo or iCloud. |
+| [`import CoreLocation`, `CoreLocationUI`, `MapKit`](#locations-and-maps) | Coordinates, distances, regions, and maps with markers on a plain ground. No location, map pictures, search or directions. |
+| `import os`, `OSLog` | `Logger` and `os_log` write to the app log, private values too. Locks work. Signposts do nothing. No `OSLogStore`. |
+| [`import AVFoundation`, `AVKit`, `AudioToolbox`](#sounds-films-and-speech) | Players, speech and the audio session, all silent. No recording, camera or audio engine. |
 | [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and [common UIKit views](UIKIT.md#show-uikit-views-in-swiftui) through `UIViewRepresentable` and `UIViewControllerRepresentable`. |
 | Semantic tree and 390-unit-wide SVG | Text in [Inter](font/README.md), at widths close to an iPhone's. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
@@ -491,9 +514,9 @@ Without `pump`, every change goes straight to its final screen, and a check cost
 
 The trace, the picture and the offline replay show the views where they are then. A number in a view that is `Animatable` counts up. Completions run when the clock reaches them, and `onDisappear` runs when a view has left. Any other action ends the animations first, except those with `repeatForever`. `pump` takes 0 to 60000. It works in checks and in `explore`, but not with `--live`, and it moves no other clock, such as that of `Task.sleep`.
 
-**What matches iOS 27.2:** the linear, ease, timing and spring curves; position, size, offset, padding, alignment, scale and rotation; views that change places; the usual transitions; a second change that interrupts the first; colors, opacity, trim, corners and line widths; and which animation applies. These follow recordings of animations that stand still part of the way. A `.spring`, `.smooth`, `.snappy` or `.bouncy` that interrupts another of them takes over its place and speed, up to 5 of 300 points from the recording. As on iOS, a change without an animation doesn't stop what still moves, but shifts it.
+**What matches iOS 27.2:** the linear, ease, timing and spring curves; position, size, offset, padding, alignment, scale and rotation; views that change places; the usual transitions; a second change that interrupts the first; colors, opacity, trim, corners and line widths; and which animation applies. These follow recordings of animations that stand still part of the way. A `.spring`, `.smooth`, `.snappy` or `.bouncy` that interrupts another of them takes over its place and speed, up to 5 of 300 points from the recording. One that interrupts any other animation stops it and starts at rest from there, up to 6 points from it. As on iOS, a change without an animation doesn't stop what still moves, but shifts it.
 
-**What is not checked against Apple:** the picture of a text that changes, which fades from the old to the new here; the cards of a list; and a spring that interrupts a linear or eased animation. `contentTransition` has no effect. A repeated animation starts each round without the one frame of pause that iOS adds. Springs end when a way of 50 points would.
+**What is not checked against Apple:** the picture of a text that changes, which fades from the old to the new here, and the cards of a list. `contentTransition` has no effect. A repeated animation starts each round without the one frame of pause that iOS adds. Springs end when a way of 50 points would.
 
 ### Timelines, keyframes and phases
 
@@ -771,6 +794,31 @@ These differ from iOS:
 
 The code in [`CoreData`](CoreData) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web), which the [web engine](#run-apps-the-default-host-cant-compile) also uses. See its [license and our changes](notices/SwiftUIWeb.txt).
 
+### Locations and maps
+
+An app that imports `CoreLocation`, `CoreLocationUI` or `MapKit` gets their values and stand-ins for the rest. Other apps don't compile or link any of it. A check that reaches a stand-in prints a `Not real:` line that says what the app got.
+
+- **The location is always refused.** `requestWhenInUseAuthorization` changes the status to denied, and `requestLocation` and `startUpdatingLocation` end in `CLError.denied`. Wait for the delegate with [`eventually`](#check-your-own-code).
+- **A map is a plain ground** that shows the whole region. `Marker`, `Annotation`, `MapCircle` and the older `MapMarker`, `MapPin` and `MapAnnotation` stand at their places. A tap on one with a `tag` sets the map's selection. `MKMapView` shows its annotations and asks its delegate for their views.
+- Lines, polygons, overlays, map controls and styles are left out of the drawing. The camera never moves by itself, so `onMapCameraChange` never runs.
+- `CLGeocoder` and `MKGeocodingRequest` fail as they do without a network. `openInMaps` records the web link, which `["did", "open", url]` checks.
+- Distances and map points follow a [recording of iOS](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/LocationValues.main.json). `MKMapPoint.distance(to:)` gives the distance on the ground, 0.2% more than iOS between Paris and London.
+- There is no `MKLocalSearch`, `MKDirections`, `MKMapSnapshotter`, `MKDistanceFormatter`, `MapReader` or `CLLocationUpdate`.
+
+The code in [`frameworks/CoreLocation`](frameworks/CoreLocation) and most of [`frameworks/MapKit`](frameworks/MapKit) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
+
+### Sounds, films and speech
+
+An app that imports `AVFoundation`, `AVKit`, `AVFAudio`, `AudioToolbox` or `CoreMedia` gets silent stand-ins. Other apps don't compile or link any of them. A check that reaches one prints a `Not real:` line. Wait for what they report with [`eventually`](#check-your-own-code).
+
+- **`AVAudioPlayer` ends when the sound would.** The length comes from WAV and M4A files; any other sound counts as one second. A missing file throws, as on iOS.
+- **`AVPlayer` runs its time** for local WAV, MP4 and M4A files, and posts `AVPlayerItemDidPlayToEndTime`. A film from the web never starts, like on a phone without a network. `VideoPlayer` and `AVPlayerLayer` are black, without controls.
+- `AVSpeechSynthesizer` calls its delegate for the start and the end of each utterance. The time in between is a guess from the number of letters.
+- `AVAudioSession` keeps what you set. The microphone is refused, and there are no inputs or voices.
+- There is no `AVAudioEngine`, `AVAudioRecorder`, `AVCaptureSession`, `AVAssetExportSession` or `AVAssetImageGenerator`.
+
+`AVAudioSession` is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web). See its [license and our changes](notices/SwiftUIWeb.txt).
+
 ### Sheets, alerts and dialogs
 
 `.sheet`, `.fullScreenCover` and `.popover` (a sheet, as on an iPhone), `.alert` and `.confirmationDialog` in their current and older forms, `Alert` and `ActionSheet`. **Only the top screen takes part in actions and checks**, so `["absent", "Open"]` holds while a sheet covers **Open**. The drawing still shows what is behind it.
@@ -943,7 +991,9 @@ For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_ma
 ./vphone swift --engine web Shop.xcodeproj --checks shop.json
 ```
 
-The first run downloads the toolchain and builds the engine, which takes several minutes. After that, a changed app of a few files takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
+The first run downloads the toolchain and builds the engine, which takes several minutes. Allow at least 4 GiB of memory for Docker. The build runs one compiler job per 4 GiB, up to the available CPU count. If the compiler runs out of memory, increase Docker’s memory limit and retry.
+
+After that, a changed app of a few files takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
 
 For system symbols the engine keeps its own drawings first, then uses the default host's [open icons and recorded frames](icons/README.md). A SwiftUI image with no drawing shows a plate with the name, listed in `symbols_without_icon`. A name recorded as absent on iOS gets no frame and is listed in `symbols_missing_on_ios`.
 
