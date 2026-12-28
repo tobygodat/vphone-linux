@@ -264,7 +264,8 @@ function say(session, text) {
 
 function control(item) {
   const field = item.kind === "field";
-  const node = document.createElement(field ? "input" : "button");
+  const slider = item.kind === "slider";
+  const node = document.createElement(field || slider ? "input" : "button");
   node.dataset.key = `${item.kind} ${item.target}`;
   if (field) {
     const edit = () => send([node.dataset.action, item.target, node.value]);
@@ -277,6 +278,9 @@ function control(item) {
     node.onkeydown = event => {
       if (event.key === "Enter" && !event.isComposing) node.blur();
     };
+  } else if (slider) {
+    Object.assign(node, {type: "range", min: 0, max: 1, step: 0.01});
+    node.onchange = () => send(["slide", item.target, node.value]);
   } else {
     node.onclick = () => send(["tap", item.target]);
   }
@@ -321,6 +325,10 @@ function showCurrent(picture, items, film, tracking) {
       if (item.kind === "toggle") {
         node.setAttribute("role", "switch");
         node.setAttribute("aria-checked", String(item.value === "on"));
+      }
+      if (item.kind === "slider") {
+        node.value = item.fraction;
+        node.setAttribute("aria-valuetext", item.value);
       }
       if (item.kind === "field") {
         node.placeholder = item.title;
