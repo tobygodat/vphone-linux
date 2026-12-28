@@ -1,0 +1,96 @@
+// Modifiers for what a check never does or never sees on the screen: what a keyboard offers, what a pointer or a scrolling finger does, the system's own bars, and touch feedback.
+
+/// The named kinds play on an iPhone. The others play only on a watch or a Mac.
+public struct SensoryFeedback: Equatable, Sendable {
+    public enum Weight: Sendable { case light, medium, heavy }
+    public enum Flexibility: Sendable { case rigid, solid, soft }
+    /// As a check sees it.
+    let haptic: String?
+
+    public static let success = Self(haptic: "notification success"), warning = Self(haptic: "notification warning")
+    public static let error = Self(haptic: "notification error"), selection = Self(haptic: "selection"), impact = Self(haptic: "impact medium")
+    public static let increase = Self(haptic: nil), decrease = Self(haptic: nil), start = Self(haptic: nil), stop = Self(haptic: nil)
+    public static let alignment = Self(haptic: nil), levelChange = Self(haptic: nil)
+    public static func impact(weight: Weight = .medium, intensity: Double = 1) -> Self { Self(haptic: "impact \(weight)") }
+    public static func impact(flexibility: Flexibility, intensity: Double = 1) -> Self {
+        Self(haptic: "impact \(flexibility == .solid ? "medium" : "\(flexibility)")")
+    }
+}
+
+public struct UITextContentType: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    private init(_ name: String) { rawValue = name }
+
+    public static let name = Self("name"), namePrefix = Self("name-prefix"), givenName = Self("given-name"), middleName = Self("middle-name")
+    public static let familyName = Self("family-name"), nameSuffix = Self("name-suffix"), nickname = Self("nickname"), jobTitle = Self("organization-title")
+    public static let organizationName = Self("organization"), location = Self("location"), fullStreetAddress = Self("street-address")
+    public static let streetAddressLine1 = Self("address-line1"), streetAddressLine2 = Self("address-line2"), addressCity = Self("address-level2")
+    public static let addressState = Self("address-level1"), addressCityAndState = Self("address-level1+2"), sublocality = Self("address-level3")
+    public static let countryName = Self("country-name"), postalCode = Self("postal-code"), telephoneNumber = Self("tel"), emailAddress = Self("email")
+    public static let URL = Self("url"), creditCardNumber = Self("cc-number"), username = Self("username"), password = Self("password")
+    public static let newPassword = Self("new-password"), oneTimeCode = Self("one-time-code"), dateTime = Self("date-time"), birthdate = Self("bday")
+}
+
+public struct ScrollIndicatorVisibility: Equatable, Sendable {
+    private let name: String
+    public static let automatic = Self(name: "automatic"), visible = Self(name: "visible"), hidden = Self(name: "hidden"), never = Self(name: "never")
+}
+public struct ScrollBounceBehavior: Equatable, Sendable {
+    private let name: String
+    public static let automatic = Self(name: "automatic"), always = Self(name: "always"), basedOnSize = Self(name: "basedOnSize")
+}
+
+public struct ToolbarTitleDisplayMode: Sendable {
+    let mode: NavigationBarItem.TitleDisplayMode
+    public static let automatic = Self(mode: .automatic), inline = Self(mode: .inline), large = Self(mode: .large)
+}
+public enum AccessibilityAdjustmentDirection: Hashable, Sendable { case increment, decrement }
+
+@preconcurrency @MainActor public protocol FormStyle {}
+public struct AutomaticFormStyle: FormStyle { public init() {} }
+public struct GroupedFormStyle: FormStyle { public init() {} }
+extension FormStyle where Self == AutomaticFormStyle { public static var automatic: Self { Self() } }
+extension FormStyle where Self == GroupedFormStyle { public static var grouped: Self { Self() } }
+
+public enum ColorRenderingMode: Sendable { case nonLinear, linear, extendedLinear }
+
+extension View {
+    /// Only tells the keyboard what to offer.
+    public func textContentType(_ type: UITextContentType?) -> some View { self }
+    public func help(_ text: Text) -> some View { self }
+    @_disfavoredOverload public func help(_ text: some StringProtocol) -> some View { self }
+    public func persistentSystemOverlays(_ visibility: Visibility) -> some View { self }
+
+    /// Every row is on the screen, so nothing scrolls. On an iPhone, indicators show only while it does.
+    public func scrollIndicators(_ visibility: ScrollIndicatorVisibility, axes: Axis.Set = [.vertical, .horizontal]) -> some View { self }
+    public func scrollBounceBehavior(_ behavior: ScrollBounceBehavior, axes: Axis.Set = [.vertical]) -> some View { self }
+    public func scrollDisabled(_ disabled: Bool) -> some View { self }
+    /// On an iPhone, a form is grouped anyway.
+    public func formStyle(_ style: some FormStyle) -> some View { self }
+    public func toolbarTitleDisplayMode(_ mode: ToolbarTitleDisplayMode) -> some View { navigationBarTitleDisplayMode(mode.mode) }
+    /// Only an accessibility service adjusts a view.
+    public func accessibilityAdjustableAction(_ handler: @escaping (AccessibilityAdjustmentDirection) -> Void) -> some View { self }
+    /// An iPhone has no pointer.
+    public func onHover(perform action: @escaping (_ isHovering: Bool) -> Void) -> some View { self }
+
+    /// Checked with `["did", "haptic", "notification success"]`.
+    public func sensoryFeedback<Trigger: Equatable>(_ feedback: SensoryFeedback, trigger: Trigger) -> some View {
+        sensoryFeedback(trigger: trigger) { _, _ in feedback }
+    }
+    public func sensoryFeedback<Trigger: Equatable>(
+        _ feedback: SensoryFeedback, trigger: Trigger, condition: @escaping (_ oldValue: Trigger, _ newValue: Trigger) -> Bool
+    ) -> some View {
+        sensoryFeedback(trigger: trigger) { condition($0, $1) ? feedback : nil }
+    }
+    public func sensoryFeedback<Trigger: Equatable>(
+        trigger: Trigger, _ feedback: @escaping (_ oldValue: Trigger, _ newValue: Trigger) -> SensoryFeedback?
+    ) -> some View {
+        onChange(of: trigger) { old, new in
+            if let haptic = feedback(old, new)?.haptic { SideEffects.record("haptic", haptic) }
+        }
+    }
+
+    /// The view already looks here as it would in one layer.
+    public func drawingGroup(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear) -> some View { self }
+}

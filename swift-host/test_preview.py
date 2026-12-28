@@ -567,6 +567,37 @@ class PreviewTests(unittest.TestCase):
             self.assertNotIn("Traceback", result.stderr)
 
     @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_unnamed_sliders_and_repeated_stepper_buttons(self):
+        source = self.base / "Controls.swift"
+        source.write_text(r"""import SwiftUI
+struct Controls: View {
+    @State private var first = 0.25
+    @State private var second = 0.5
+    @State private var guests = 2
+    @State private var cars = 1
+    var body: some View {
+        VStack {
+            Slider(value: $first)
+            Slider(value: $second)
+            Stepper("Guests", value: $guests)
+            Stepper("Cars", value: $cars)
+            Text("\(Int(first * 100)) \(Int(second * 100)) \(guests) \(cars)")
+        }
+    }
+}""")
+        url = self.serve(source, "--view", "Controls")
+        with sync_playwright() as api:
+            browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+            page = browser.new_page()
+            page.goto(url)
+            page.get_by_role("slider", name="Slider 2").press("End")
+            expect(page.locator(".label").filter(has_text="25 100 2 1")).to_be_visible()
+            page.get_by_role("button", name="Cars, Increment", exact=True).click()
+            page.locator(".label").filter(has_text="25 100 2 2").click()
+            expect(page.locator("#message")).to_have_text("1 check passed.")
+            browser.close()
+
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
     def test_overlay_does_not_hide_the_label_under_the_pointer(self):
         url = self.serve(HERE / "examples" / "Rally.swift")
         with sync_playwright() as api:
@@ -853,6 +884,31 @@ struct Quote: View {
             page.locator("#replay").tap()
             expect(page.locator("#message")).to_have_text("Replayed. 2 checks passed.")
             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            browser.close()
+
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_scroll_buttons_reach_rows_out_of_view(self):
+        app = self.base / "Long.swift"
+        app.write_text("""import SwiftUI
+            struct Line: View { let id: Int; @State private var n = 0; var body: some View { Button("Row \\(id) \\(n)") { n += 1 } } }
+            @main struct Main: App { var body: some Scene { WindowGroup { List(0..<200, id: \\.self) { Line(id: $0) } } } }""")
+        with sync_playwright() as api:
+            browser = api.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+            page = browser.new_page()
+            for options in ((), ("--live",)):
+                page.goto(self.serve(*options, app))
+                row = page.get_by_role("button", name="Row 12 0", exact=True)
+                expect(page.get_by_role("button", name="Row 0 0", exact=True)).to_be_visible()
+                page.locator("#down").click()
+                expect(page.get_by_role("button", name="Row 0 0", exact=True)).to_have_count(0)
+                row.click()
+                expect(page.get_by_role("button", name="Row 12 1", exact=True)).to_be_visible()
+                page.locator("#up").click()
+                expect(page.get_by_role("button", name="Row 0 0", exact=True)).to_be_visible()
+                self.assertIn('["scroll","-600"]', page.locator("#json").text_content())
+            page.goto(self.serve(HERE / "examples/Mixer.swift"))
+            expect(page.get_by_role("button", name="Vocals", exact=True)).to_be_visible()
+            expect(page.locator("#down")).to_be_hidden()
             browser.close()
 
     @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")

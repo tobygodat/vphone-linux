@@ -15,7 +15,7 @@ HOST = Path(__file__).resolve().parents[1] / "swift-host"
 if str(HOST) not in sys.path:
     sys.path.insert(0, str(HOST))
 
-from resources import CODE, collect, compile_resources, folder, read, watched  # noqa: E402
+from resources import CODE, MODELS, collect, compile_resources, folder, read, watched  # noqa: E402
 
 INFO = re.compile(r"\binfoDictionary\b|\bforInfoDictionaryKey\b|\bbundleIdentifier\b")
 
@@ -47,6 +47,9 @@ class Selection:
                         for name in field(project.obj(ref), "membershipExceptions", list)}
             self.entries += self.synchronized(root, excluded, project.observe)
         self.entries += self.phase(project, app)
+        for ref in project.models:
+            path = project.path_for(project.obj(ref)["fileRef"], "XCVersionGroup")
+            self.entries.append((path, path.name))
         skip = project.base / plist if plist else None
         self.entries = [(path, name) for path, name in self.entries if path != skip]
         for path, _ in self.entries:
@@ -74,9 +77,9 @@ class Selection:
         observe(directory)
         self.folders.append(directory)
         for path in sorted(directory.iterdir()):
-            if path in excluded or path.name.startswith(".") or path.suffix in CODE:
+            if path in excluded or path.name.startswith(".") or path.suffix in CODE and path.suffix not in MODELS:
                 continue
-            if not path.is_dir() or path.suffix == ".xcassets":
+            if not path.is_dir() or path.suffix == ".xcassets" or path.suffix in MODELS:
                 yield path, prefix + path.name
             else:
                 yield from self.synchronized(path, excluded, observe,
@@ -196,16 +199,17 @@ class Selection:
             return
         with tempfile.TemporaryDirectory(prefix="swift-resources-") as temp:
             out = Path(temp) / "resources"
+            web = getattr(self.args, "engine", "host") == "web"
             report = compile_resources(
                 self.entries, out, language=self.args.language or self.source, source=self.source,
-                dark=self.args.dark if getattr(self.args, "engine", "host") == "web" else None, info=self.info, fonts=self.fonts, sources=sources,
+                dark=self.args.dark if web else None, info=self.info, fonts=self.fonts, sources=sources, pdf=web,
             )
             report["skipped"] = [*self.missing, *report["skipped"]]
             if self.responses:
                 from responses import compile_responses
 
                 report["responses"] = compile_responses(self.responses, out / "bundle")
-            yield out if any((out / "bundle").iterdir()) else None, report
+            yield out if any((out / "bundle").iterdir()) or (out / "models").exists() else None, report
 
 
 def package_folder():
@@ -224,5 +228,5 @@ def read_manifest(package):
 
 
 def summary(report):
-    parts = [f"{report[key]} {key}" for key in ("images", "colors", "strings", "files", "responses") if report.get(key)]
+    parts = [f"{report[key]} {key}" for key in ("images", "colors", "strings", "files", "models", "responses") if report.get(key)]
     return ", ".join(parts) or "none"

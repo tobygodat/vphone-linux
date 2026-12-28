@@ -40,8 +40,8 @@ struct Panel: View {
 '''
 
 
-@unittest.skipUnless(platform.machine() == "x86_64" and shutil.which("swiftc") and hasattr(os, "pidfd_open"),
-                     "needs Linux x86-64 Swift and pidfd")
+@unittest.skipUnless(platform.machine() in ("x86_64", "aarch64") and shutil.which("swiftc") and hasattr(os, "pidfd_open"),
+                     "needs Linux x86-64 or Arm64 Swift and pidfd")
 class CompactPool(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

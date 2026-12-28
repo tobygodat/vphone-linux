@@ -41,6 +41,10 @@ struct RowTraits {
     var edits: (rows: RowEdits, offset: Int)?
     var staysPut = false
     var keeps = false
+    /// The round sign before a row that is being edited: `remove`, `picked` or `open`.
+    var mark: String?
+    var isPicked = false
+    var hasHandle = false
 }
 
 struct ListTraits {
@@ -85,7 +89,17 @@ final class RowEdits: RowMarking {
 }
 
 extension Node {
+    /// What stands for this header or footer while it is out of view.
+    var partNote: Note? {
+        guard let part = rowTraits?.part else { return nil }
+        var traits = RowTraits()
+        traits.part = part
+        return RowNote(traits)
+    }
+    /// Whether its views are rows of the list around it: a section, or a disclosure group with its button.
+    var holdsRows: Bool { isSection || isDisclosure && children != nil }
     var rowTraits: RowTraits? { (row as? RowNote)?.traits }
+    var listTraits: ListTraits? { (list as? ListNote)?.traits }
 
     mutating func changeRow(_ change: (inout RowTraits) -> Void) {
         var traits = rowTraits ?? RowTraits()
@@ -96,7 +110,7 @@ extension Node {
     /// Changes this list, or the lists inside this view that the app put the modifier around.
     fileprivate mutating func changeLists(_ change: (inout ListTraits) -> Void) {
         if isList {
-            var traits = (list as? ListNote)?.traits ?? ListTraits()
+            var traits = listTraits ?? ListTraits()
             change(&traits)
             list = ListNote(traits)
         } else if let children {
@@ -111,12 +125,12 @@ extension Node {
     /// The rows of the lists inside, without headers and footers.
     fileprivate func rows(inList: Bool = false) -> [Node] {
         guard let children else { return inList ? [self] : [] }
-        if isList || inList && isSection { return children.filter { $0.rowTraits?.part == nil }.flatMap { $0.rows(inList: true) } }
+        if isList || inList && holdsRows { return children.filter { $0.rowTraits?.part == nil }.flatMap { $0.rows(inList: true) } }
         return inList ? [self] : children.flatMap { $0.rows() }
     }
 
     fileprivate func opening(_ place: [Identity]?, _ edge: HorizontalEdge) -> Node {
-        if isSection {
+        if holdsRows {
             var section = self
             section.children = children?.map { $0.opening(place, edge) }
             return section
@@ -129,6 +143,7 @@ extension Node {
             $0 = row
             $0.opened = edge
         }
+        (opened.cell, opened.appears) = (content.cell, content.appears)
         return opened
     }
 }
@@ -199,6 +214,36 @@ public struct List: View, Primitive {
     public let body: Group
 
     public init(@ViewBuilder content: () -> Group) { body = Self.make(content()) }
+    private init(_ picks: Picks?, _ content: Group) { body = Self.make(content, picks: picks) }
+
+    /// Tapping a row selects its tag, or its ID in a `ForEach`. A nil binding selects nothing.
+    public init<Value: Hashable>(selection: Binding<Value?>?, @ViewBuilder content: () -> Group) {
+        self.init(selection.map { Picks($0) }, content())
+    }
+    /// Several rows can be selected in edit mode.
+    public init<Value: Hashable>(selection: Binding<Set<Value>>?, @ViewBuilder content: () -> Group) {
+        self.init(selection.map { Picks($0) }, content())
+    }
+    public init<Data: RandomAccessCollection, Value: Hashable>(
+        _ data: Data, selection: Binding<Value?>?, @ViewBuilder rowContent: (Data.Element) -> Group
+    ) where Data.Element: Identifiable {
+        self.init(selection: selection) { ForEach(data, content: rowContent) }
+    }
+    public init<Data: RandomAccessCollection, Value: Hashable>(
+        _ data: Data, selection: Binding<Set<Value>>?, @ViewBuilder rowContent: (Data.Element) -> Group
+    ) where Data.Element: Identifiable {
+        self.init(selection: selection) { ForEach(data, content: rowContent) }
+    }
+    public init<Data: RandomAccessCollection, ID: Hashable, Value: Hashable>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, selection: Binding<Value?>?, @ViewBuilder rowContent: (Data.Element) -> Group
+    ) {
+        self.init(selection: selection) { ForEach(data, id: id, content: rowContent) }
+    }
+    public init<Data: RandomAccessCollection, ID: Hashable, Value: Hashable>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, selection: Binding<Set<Value>>?, @ViewBuilder rowContent: (Data.Element) -> Group
+    ) {
+        self.init(selection: selection) { ForEach(data, id: id, content: rowContent) }
+    }
 
     public init(_ data: Range<Int>, @ViewBuilder rowContent: (Int) -> Group) {
         self.init { ForEach(data, content: rowContent) }
@@ -216,18 +261,22 @@ public struct List: View, Primitive {
         self.init { ForEach(data, id: id, content: rowContent) }
     }
 
-    fileprivate static func make(_ content: Group, isForm: Bool = false) -> Group {
+    fileprivate static func make(_ content: Group, isForm: Bool = false, picks: Picks? = nil) -> Group {
         Group { tree in
+            let spot = tree.scrollSpot()
             let outer = tree.section
             tree.section = { title, rows in
                 var title = title
-                title.changeRow { $0.part = .header }
-                return Node(kind: "column", children: [title] + rows, alignment: .leading, isSection: true, ordered: true)
+                title?.changeRow { $0.part = .header }
+                return Node(kind: "column", children: (title.map { [$0] } ?? []) + rows, alignment: .leading, isSection: true, ordered: true)
             }
             defer { tree.section = outer }
-            var rows = tree.render(content)
-            if rows.contains(where: { $0.isSection || $0.row != nil }) { rows = OpenRow.of(tree).show(in: rows) }
-            var list = Node(kind: "column", children: rows, alignment: .leading, isList: true, ordered: true)
+            var rows = Windows.rows(in: tree, spot) { tree.render(content) }
+            if rows.contains(where: { $0.holdsRows || $0.row != nil }) { rows = OpenRow.of(tree).show(in: rows) }
+            let isEditing = EditState.mode(in: tree).wrappedValue.isEditing
+            if let clear = picks?.clear { EditState.of(tree).clear = clear }
+            if isEditing || picks != nil { rows = rows.map { $0.edited(isEditing, picks) } }
+            var list = Node(kind: "column", children: rows, alignment: .leading, isList: true, ordered: true, spot: spot)
             list.changeLists { $0.isForm = isForm }
             return [list]
         }
@@ -403,7 +452,7 @@ extension View {
     }
 }
 
-private extension Group {
+extension Group {
     /// The nodes of a group that needs no tree.
     var finished: [Node] { if case .ready(let nodes) = content { nodes } else { [] } }
 }
@@ -449,6 +498,9 @@ private extension RowTraits {
             if let color = separatorTints[edge] { parts.append("\"\(name)Tint\":\"\(color.rawValue)\"") }
         }
         if let spacing { parts.append("\"spacing\":\(spacing)") }
+        if let mark { parts.append("\"mark\":\"\(mark)\"") }
+        if hasHandle { parts.append("\"handle\":true") }
+        if isPicked { parts.append("\"picked\":true") }
         if let edge = opened { parts.append("\"opened\":\"\(edge == .leading ? "leading" : "trailing")\"") }
         if edits?.rows.move != nil, !staysPut { parts.append("\"moves\":true") }
         if let background {

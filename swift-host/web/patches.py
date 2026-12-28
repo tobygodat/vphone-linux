@@ -16,13 +16,24 @@ UIKIT = "Packages/UIKitWeb/Sources"
 TEXT = "Packages/WebGraphics/Sources/WebGraphics/Text"
 FONT = HERE.parent / "font"
 STRINGS = HERE.parent / "support/Strings.swift"
+MARKDOWN = HERE.parent / "support/MarkdownStrings.swift"
+INLINE = "Packages/WebGraphics/Sources/WebFoundation/InlineMarkdown.swift"
+ENTITY = """\
+                if c == "&", let (value, end) = _InlineMarkdown.entity(chars[(index + 1)...]) {
+                    text += value
+                    index = end
+                    continue
+                }
+"""
 COMBINE = "Packages/WebGraphics/Sources/WebCombine"
 # Our files, and the engine folders they join.
 FILES = {
     "Appearance.swift": "Sources/SwiftUIWebCore/Runtime",
+    "BarColors.swift": "Sources/SwiftUIWebCore/Runtime",
     "Bridge.swift": COMBINE,
     "Composition.swift": "Sources/AVFoundation",
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
+    "Images.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
     "Layers.swift": f"{UIKIT}/UIKitWebCore/Layers",
     "Links.swift": "Sources/LinkPresentation",
     "Map.swift": "Sources/MapKit",
@@ -98,6 +109,39 @@ values.count >= 36 else {
             return
         }
 """),
+    ("Sources/SwiftUIWebCore/Runtime/SymbolPainting.swift", "            list.append(fill(whole))\n",
+     "            list.append(fill(whole._vphoneClosedParts))\n"),
+    ("Sources/SwiftUIWebCore/Runtime/SymbolPainting.swift", "        let knockout = RGBA(red: 1, green: 1, blue: 1, alpha: 1)\n", ""),
+    ("Sources/SwiftUIWebCore/Runtime/SymbolPainting.swift", "            let first = paths(containerOps)\n",
+     """\
+            let first = paths(containerOps)
+            if layers?.rest == nil && !restOps.isEmpty {
+                list.append(.save)
+                list._vphoneExclude(paths(restOps), style: style, in: bounds)
+            }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/SymbolPainting.swift", "                list.append(.strokePath(paths(restOps), style: style, layers?.rest ?? knockout))\n",
+     """\
+                if let rest = layers?.rest {
+                    list.append(.strokePath(paths(restOps), style: style, rest))
+                } else {
+                    list.append(.restore)
+                }
+"""),
+    ("@/UIKitWebCore/Controls/SymbolPainter.swift", """\
+        case 1:
+            list.append(.fillPath(first, color))
+            list.append(.strokePath(first, style: stroke, color))
+            list.append(.fillPath(path, color))""",
+     """\
+        case 1:
+            list.append(.fillPath(first._vphoneClosedParts, color))
+            list.append(.strokePath(first, style: stroke, color))
+            list.append(.fillPath(path._vphoneClosedParts, color))"""),
+    ("@/UIKitWebCore/Controls/SymbolPainter.swift", "        case 2:\n            list.append(.fillPath(first, color))",
+     "        case 2:\n            list.append(.save)\n            list._vphoneExclude(path, style: stroke, in: rect)\n            list.append(.fillPath(first, color))"),
+    ("@/UIKitWebCore/Controls/SymbolPainter.swift", "            list.append(.strokePath(path, style: stroke, RGBA.white))",
+     "            list.append(.restore)"),
     ("Sources/SwiftUIWebCore/Runtime/ImageNodes.swift", "        guard mode != .monochrome else { return nil }\n",
      """\
         guard mode != .monochrome else { return nil }
@@ -129,12 +173,22 @@ values.count >= 36 else {
         runtime = Runtime(environment: environment)
         runtime.textEngine = UIKitScene.shared.textEngine
 """),
+    (INLINE, 'string.contains { $0 == "*"', 'string.contains { $0 == "&" || $0 == "*"'),
+    (INLINE, '                if c == "[", let link = parseLink()', ENTITY + '                if c == "[", let link = parseLink()'),
+    (INLINE, '                if c == "[", style.link == nil', ENTITY + '                if c == "[", style.link == nil'),
     ("Sources/SwiftUIWebCore/API/Text.swift", "    public init(_ value: String) { key = value }\n",
      "    public init(_ value: String) { key = _vphoneString(value) ?? value }\n"),
     ("Sources/SwiftUIWebCore/API/Text.swift", "    public init(stringLiteral value: String) { key = value }\n",
      "    public init(stringLiteral value: String) { key = _vphoneString(value) ?? value }\n"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "    package var key: String\n",
+     "    package var key: String\n    fileprivate var markdown: String?\n"),
     ("Sources/SwiftUIWebCore/API/Text.swift", "        key = stringInterpolation.output\n",
-     "        key = stringInterpolation.format.string() ?? stringInterpolation.output\n"),
+     "        key = stringInterpolation.format.string() ?? stringInterpolation.output\n"
+     "        markdown = stringInterpolation.format.markdown()\n"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "_InlineMarkdown.parse(key.key).map(\\.text)",
+     "_InlineMarkdown.parse(key.markdown ?? key.key).map(\\.text)"),
+    ("Sources/SwiftUIWebCore/API/Text.swift", "_InlineMarkdown.parse(key.key).map { run in",
+     "_InlineMarkdown.parse(key.markdown ?? key.key).map { run in"),
     ("Sources/SwiftUIWebCore/API/Text.swift", "        private var hasText = false\n",
      """\
         private var hasText = false
@@ -245,6 +299,87 @@ nonisolated(unsafe) public var _vphoneSceneHost: (@MainActor (Bool) -> Void)?
      """\
 public typealias UIVibrancyEffectStyle = UIVibrancyEffect.Style
 open class UIVibrancyEffect: UIVisualEffect {"""),
+    ("Sources/SwiftUIWebCore/API/State.swift", "    package nonisolated(unsafe) var value: Value {\n        didSet { invalidateNode() }\n    }",
+     """\
+    private let lock = NSLock()
+    private var current: Value
+
+    package var value: Value {
+        get { lock.withLock { current } }
+        set { set(newValue, transaction: nil) }
+    }"""),
+    ("Sources/SwiftUIWebCore/API/State.swift", "    package nonisolated(unsafe) private(set) var lastTransaction: Transaction?",
+     """\
+    private var previous: Transaction?
+    package var lastTransaction: Transaction? { lock.withLock { previous } }"""),
+    ("Sources/SwiftUIWebCore/API/State.swift", "        self.value = value\n", "        current = value\n"),
+    ("Sources/SwiftUIWebCore/API/State.swift", """\
+    package func set(_ newValue: Value, transaction: Transaction) {
+        lastTransaction = transaction
+        value = newValue
+    }
+
+    private func invalidateNode() {
+        guard let node else { return }
+        MainActor.assumeIsolated { node.invalidate() }
+    }
+}""",
+     """\
+    package func set(_ newValue: Value, transaction: Transaction?) {
+        var value = newValue
+        var update = transaction
+        lock.withLock {
+            swap(&current, &value)
+            if update != nil { swap(&previous, &update) }
+        }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { node?.invalidate() }
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                _vphoneBackgroundState = true
+                self?.node?.invalidate()
+            }
+        }
+    }
+}
+
+import Foundation
+@MainActor public private(set) var _vphoneBackgroundState = false"""),
+    ("Sources/SwiftUIWebCore/API/Searchable.swift", "    public static let automatic = SearchFieldPlacement",
+     "    package var displayMode: NavigationBarDrawerDisplayMode = .automatic\n    public static let automatic = SearchFieldPlacement"),
+    ("Sources/SwiftUIWebCore/API/Searchable.swift", '        SearchFieldPlacement(name: "navigationBarDrawer")',
+     '        SearchFieldPlacement(name: "navigationBarDrawer", displayMode: displayMode)'),
+    ("Sources/SwiftUIWebCore/Runtime/SearchNodes.swift", "    var keepsBar: Bool\n",
+     "    var keepsBar: Bool\n    var inDrawer: Bool\n"),
+    ("Sources/SwiftUIWebCore/Runtime/SearchNodes.swift", "                     selection: environment._searchSelection,",
+     """\
+                     inDrawer: modifier.placement == .navigationBarDrawer(displayMode: .always),
+                     selection: environment._searchSelection,"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", """\
+        var top: CGFloat
+        var bottom: CGFloat
+""", """\
+        var top: CGFloat
+        var fieldBand: CGFloat
+        var bottom: CGFloat { source.inDrawer ? 0 : fieldBand }
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", """\
+        return SearchChrome(source: source, presented: presented, scopes: scopes, top: top,
+                            bottom: presented ? PlatformMetrics.searchPresentedBandHeight : PlatformMetrics.searchBandHeight)
+""", """\
+        let band = presented ? PlatformMetrics.searchPresentedBandHeight : PlatformMetrics.searchBandHeight
+        if source.inDrawer {
+            let inset = presented ? PlatformMetrics.searchPresentedFieldTop : PlatformMetrics.searchFieldTop
+            let height = inset + PlatformMetrics.searchFieldHeight
+            return SearchChrome(source: source, presented: presented, scopes: scopes, top: top + height, fieldBand: height)
+        }
+        return SearchChrome(source: source, presented: presented, scopes: scopes, top: top, fieldBand: band)
+"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift",
+     "        let band = CGRect(x: 0, y: frame.height - chrome.bottom, width: frame.width, height: chrome.bottom)",
+     """\
+        let y = chrome.source.inDrawer ? barHeight : frame.height - chrome.bottom
+        let band = CGRect(x: 0, y: y, width: frame.width, height: chrome.fieldBand)"""),
     ("Sources/SwiftUIWebCore/API/Navigation.swift", "    @State private var localPath: [AnyHashable] = []\n",
      """\
     @State private var localPath: [AnyHashable] = []
@@ -255,6 +390,16 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
      """\
         _NavigationStackHost(root: _vphoneScreen(AnyView(root)), path: path, values: values).environment(\\.editMode, editMode ?? $ownEditMode)
 """),
+    ("Sources/SwiftUIWebCore/API/DeprecatedAPI.swift", "    public var body: some View { NavigationStack { content } }",
+     """\
+    @Environment(\\.horizontalSizeClass) private var sizeClass
+    public var body: some View {
+        if sizeClass == .compact, let primary = (content as? any _VphoneSeveralViews)?.firstColumn {
+            NavigationStack { primary }
+        } else {
+            NavigationStack { content }
+        }
+    }"""),
     # Widths, line heights and line breaks are those of the default host's text.py, and Inter is drawn at those widths.
     ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoTextEngine.swift", """\
         let family: String
@@ -273,6 +418,60 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
      """\
         let width = VphoneText.width(text, family: font.family, size: font.size, weight: font.weight.value, italic: font.italic, tabular: font.tabularDigits)
 """),
+    ("Sources/SwiftUIWebUIKit/Bridging.swift", "        } else {\n            image = uiImage.isSystemSymbol ?",
+     """\
+        } else if uiImage.name.hasPrefix("data:image/png;base64,"), uiImage.scale.isFinite, uiImage.scale > 0,
+                  let data = uiImage.data, let info = _ImageFileInfo(data.prefix(24)) {
+            let pixels = CGSize(width: info.pixelWidth, height: info.pixelHeight)
+            image = Image(source: .url(uiImage.name, pixelSize: pixels, scale: uiImage.scale), label: nil)
+        } else {
+            image = uiImage.isSystemSymbol ?"""),
+    ("Sources/SwiftUIWebCore/Layout/StackLayout.swift", "            p[axis] = size[axis]\n",
+     "            if proposal[axis] != nil { p[axis] = size[axis] }\n"),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", """\
+            cairo_set_source_surface(context, surface, 0, 0)
+            cairo_paint(context)
+        }
+        cairo_restore(context)""",
+     """\
+            if let tint = draw.tint {
+                setColor(context, tint)
+                cairo_mask_surface(context, surface, 0, 0)
+            } else {
+                cairo_set_source_surface(context, surface, 0, 0)
+                cairo_paint(context)
+            }
+        }
+        cairo_restore(context)"""),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", "    private func surface(for file: String) -> OpaquePointer? {",
+     """\
+    public func loadPNG(_ data: Data, for url: String) -> CGSize? {
+        guard let image = surface(for: url, data: data) else { return nil }
+        return CGSize(width: Int(cairo_image_surface_get_width(image)), height: Int(cairo_image_surface_get_height(image)))
+    }
+
+    private func surface(for file: String, data: Data? = nil) -> OpaquePointer? {"""),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", """\
+        let path: String
+        if file.hasPrefix("/") {
+            path = file
+        } else if let base = assetBase {
+            path = base.appendingPathComponent(file).path
+        } else {
+            path = file
+        }
+        let surface = cairo_image_surface_create_from_png(path)""",
+     """\
+        let surface: OpaquePointer?
+        let prefix = "data:image/png;base64,"
+        if let data {
+            surface = pngSurface(data)
+        } else if file.hasPrefix(prefix) {
+            surface = Data(base64Encoded: String(file.dropFirst(prefix.count))).flatMap(pngSurface)
+        } else {
+            let path = file.hasPrefix("/") ? file : (assetBase?.appendingPathComponent(file).path ?? file)
+            surface = cairo_image_surface_create_from_png(path)
+        }"""),
     ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", "    private func end(_ group: Group, _ context: OpaquePointer) {\n",
      """\
     private static func shadowMask(_ pattern: OpaquePointer, radius: CGFloat) -> OpaquePointer? {
@@ -358,6 +557,8 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
      "        showText(context, text, font, origin)\n"),
     (f"{TEXT}/FontMetricsTable.swift", "            metrics.unroundedLineHeight = serif.lineHeight\n        }\n        return metrics\n",
      "            metrics.unroundedLineHeight = serif.lineHeight\n        }\n        return VphoneText.adjust(metrics, for: font)\n"),
+    ("Sources/SwiftUIWebCore/Runtime/LayoutNodes.swift", "            list.append(.fillRect(bounds, color))",
+     "            list.append(.fillRect(CGRect(origin: context.origin, size: presentedFrame.size), color))"),
     (f"{TEXT}/TextLayouter.swift", "{ (w * 2).rounded(.up) / 2 }", "{ VphoneText.up(w) }"),
     (f"{TEXT}/TextLayouter.swift", "{ (value * 2 - 1e-9).rounded(.up) / 2 }", "{ VphoneText.up(value) }"),
     (f"{TEXT}/TextLayouter.swift", "lineFonts.contains { $0.sizeCategory != nil }",
@@ -370,6 +571,8 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
     (f"{TEXT}/TextLayouter.swift", "half(raw(lo, end + 1)) <= maxWidth", "raw(lo, end + 1) <= maxWidth + VphoneText.slack"),
     (f"{TEXT}/TextLayouter.swift", "half(prefixWidth(k) + ellipsisWidth(run)) <= limit", "prefixWidth(k) + ellipsisWidth(run) <= limit + VphoneText.slack"),
     # How many lines fit a height, with heights rounded up to a pixel instead of half a point.
+    ("Sources/SwiftUIWebCore/API/ShapeStyle.swift",
+     "        list.append(.backdropBlur(path, bounds: bounds, radius: blurRadius))\n", ""),
     ("Sources/SwiftUIWebCore/API/Text.swift", ": font.sizeCategory != nil && metrics.unroundedLineHeight > 0 ?",
      ": (font.sizeCategory != nil || font.profile == \"iOS\") && metrics.unroundedLineHeight > 0 ?"),
     ("Sources/SwiftUIWebCore/API/Text.swift", "((unrounded + CGFloat(count - 1) * pitch) * 2 - 1e-9).rounded(.up) / 2 }",
@@ -548,6 +751,21 @@ options: Any?) -> CGColor? {
                 let followedByHeader""", """\
                 let size = element.node.sizeThatFits(ProposedViewSize(width: contentWidth - 2 * profile.contentInset, height: nil))
                 let followedByHeader"""),
+    ("Sources/SwiftUIWebCore/Runtime/TextFieldNodes.swift", "let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? ideal",
+     "let width = proposal.width ?? ideal"),
+    ("Sources/SwiftUIWebCore/Runtime/TextFieldNodes.swift", """\
+            if !view.placeholder.isEmpty {
+                list.append(.drawText(view.placeholder, DisplayFont(font)""",
+     """\
+            if !view.placeholder.isEmpty, rect.width > 0 {
+                let width = frame.width - insets.leading - insets.trailing
+                let layout = runtime.layoutText([StyledRun(view.placeholder, font: font)], options: TextLayoutOptions(lineLimit: 1), width: width)
+                let prompt = layout.lines.first?.fragments.map(\\.text).joined() ?? ""
+                list.withSavedState { list in
+                    list.append(.clipRect(rect))
+                    list.append(.drawText(prompt, DisplayFont(font)"""),
+    ("Sources/SwiftUIWebCore/Runtime/TextFieldNodes.swift", "            }\n        } else if view.isSecure {",
+     "                }\n            }\n        } else if view.isSecure {"),
     ("Sources/SwiftUIWebCore/Runtime/TextFieldNodes.swift", """\
         return CGRect(x: insets.leading + shift, y: textTop(height: frame.height, lines: lines), width: width, height: height)
 """, """\
@@ -688,8 +906,15 @@ toBus bus2: AVAudioNodeBus, format: AVAudioFormat?) {
     # The views of a label stand side by side.
     ("Sources/SwiftUIWebCore/API/TupleView.swift", "extension TupleView: View {\n",
      """\
-@MainActor protocol _VphoneSeveralViews {}
-extension TupleView: _VphoneSeveralViews {}
+@MainActor protocol _VphoneSeveralViews {
+    var firstColumn: AnyView? { get }
+}
+extension TupleView: _VphoneSeveralViews {
+    var firstColumn: AnyView? {
+        guard let first = Mirror(reflecting: value).children.first?.value as? any View else { return nil }
+        return _eraseView(first)
+    }
+}
 
 struct _VphoneLabel<Content: View>: View {
     let content: Content
@@ -725,6 +950,30 @@ extension TupleView: View {
             let _ = place?.drew(region, in: geometry)
             _MapTiles(region: region, size: geometry.size, items: items)
 """),
+    ("Sources/MapKit/MapKit.swift", "        let scaledTile = Double(Self.tileSize) * tileScale\n",
+     """\
+        let scaledTile = Double(Self.tileSize) * tileScale
+        let label = CGPoint(x: center.x, y: center.y - (items.isEmpty ? 0 : size.height / 4))
+"""),
+    ("Sources/MapKit/MapKit.swift", r'                        _Tile(url: "\(Self.tileURL)/\(level)/\(wrapped)/\(ty).png")',
+     """\
+                        let offset = CGPoint(x: label.x - Double(tx) * scaledTile, y: label.y - Double(ty) * scaledTile)
+                        let missing = (0..<scaledTile).contains(offset.x) && (0..<scaledTile).contains(offset.y)
+                        _Tile(url: "\\(Self.tileURL)/\\(level)/\\(wrapped)/\\(ty).png", label: missing ? offset : nil)"""),
+    ("Sources/MapKit/MapKit.swift", "struct _Tile: View {\n    let url: String",
+     "struct _Tile: View {\n    let url: String\n    let label: CGPoint?"),
+    ("Sources/MapKit/MapKit.swift", "        } placeholder: {\n            Color.clear\n",
+     """\
+        } placeholder: {
+            if let label {
+                Text("Map unavailable offline")
+                    .font(.footnote)
+                    .foregroundStyle(Color(red: 0.25, green: 0.27, blue: 0.3))
+                    .position(label)
+            } else {
+                Color.clear
+            }
+"""),
     # An app's closure need not be sendable, or start on the main actor.
     ("Sources/SwiftUIWebCore/API/Preferences.swift", "perform action: @escaping @MainActor (K.Value) -> Void) -> some View where K.Value: Equatable {\n",
      """\
@@ -734,6 +983,96 @@ perform action: @escaping (K.Value) -> Void) -> some View where K.Value: Equatab
     ("Sources/SwiftUIWebCore/API/Preferences.swift", "        modifier(_PreferenceActionModifier<K>(action: action))\n",
      "        return modifier(_PreferenceActionModifier<K>(action: { action($0) }))\n"),
     ("@/UIKitWebCore/App/UIAppearance.swift", "@MainActor @dynamicMemberLookup\n", "@preconcurrency @MainActor @dynamicMemberLookup\n"),
+    ("@/UIKitWebCore/App/UIAppearance.swift", "    func recordedValue(for type:", "    @_spi(Vphone) public func recordedValue(for type:"),
+    ("@/UIKitWebCore/Containers/UITabBarController.swift", "    open var tintColor2: UIColor?",
+     "    open var tintColor2: UIColor?\n    open var barTintColor: UIColor?"),
+    ("Package.swift", 'dependencies: ["BackgroundTasksHost", "CoreTransferable",',
+     'dependencies: ["BackgroundTasksHost", "CoreTransferable", .product(name: "UIKitWebCore", package: "UIKitWeb"),'),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "            item.environment = environment",
+     """\
+            var colors = environment
+            if case .stack = owner, item.placement.isInIOSNavigationBar, item.placement.iOSGroup != .principal,
+               colors.foregroundColor == nil, let tint = BarColors.tint {
+                colors.foregroundColor = colors._tint ?? tint
+            }
+            item.environment = colors"""),
+    ("Sources/SwiftUIWebCore/API/Toolbar.swift", "    public init(visibility: Visibility) { self.visibility = visibility }",
+     """\
+    package var tabBar: Visibility = .automatic
+    public init(visibility: Visibility) { self.visibility = visibility }
+    fileprivate init(_ visibility: Visibility, for bars: [ToolbarPlacement]) {
+        self.visibility = bars.isEmpty || bars.contains(where: { $0 == .automatic || $0 == .windowToolbar || $0 == .navigationBar }) ? visibility : .automatic
+        if bars.contains(.tabBar) { tabBar = visibility }
+    }"""),
+    *(("Sources/SwiftUIWebCore/API/Toolbar.swift",
+       f"func {api}(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {{\n"
+       "        modifier(_ToolbarVisibilityModifier(visibility: bars.isEmpty || bars.contains(where: { $0 == .automatic || $0 == .windowToolbar || $0 == .navigationBar }) ? visibility : .automatic))",
+       f"func {api}(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {{\n"
+       "        modifier(_ToolbarVisibilityModifier(visibility, for: bars))") for api in ("toolbar", "toolbarVisibility")),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "runtime.setToolbarVisibility(self, modifier.visibility)",
+     "runtime.setToolbarVisibility(self, modifier)"),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "runtime.setToolbarVisibility(self, view.modifier.visibility)",
+     "runtime.setToolbarVisibility(self, view.modifier)"),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "func setToolbarVisibility(_ node: ViewNode, _ visibility: Visibility?)",
+     "func setToolbarVisibility(_ node: ViewNode, _ modifier: _ToolbarVisibilityModifier?)"),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "if let visibility { toolbarVisibility.append(ToolbarVisibilitySource(node: node, visibility: visibility)) }",
+     "if let modifier { toolbarVisibility.append(ToolbarVisibilitySource(node: node, modifier: modifier)) }"),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "struct ToolbarVisibilitySource {\n    weak var node: ViewNode?\n    var visibility: Visibility",
+     """\
+struct ToolbarVisibilitySource {
+    weak var node: ViewNode?
+    var modifier: _ToolbarVisibilityModifier
+    var visibility: Visibility { modifier.visibility }"""),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "func toolbarBackground(for bar: ToolbarPlacement)",
+     "func toolbarBackground(for bar: ToolbarPlacement, in scope: ViewNode? = nil)"),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "            guard source.modifier.bars.contains(where:",
+     """\
+            if let scope, let node = source.node, !node._vphoneIsInside(scope), !scope._vphoneIsInside(node) { continue }
+            guard source.modifier.bars.contains(where:"""),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "        return (style, visibility)",
+     """\
+        if style == nil, visibility != .hidden { style = BarColors.background(bar) }
+        return (style, visibility)"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "runtime.toolbarBackground(for: .navigationBar)",
+     "runtime.toolbarBackground(for: .navigationBar, in: self)"),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift",
+     "        let band = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bar.height)",
+     """\
+        let top = min(safeAreaExtension.top, runtime.safeAreaInsets.top)
+        let band = CGRect(x: bounds.minX, y: bounds.minY - top, width: bounds.width, height: bar.height + top)"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "let color = (environment.foregroundColor ?? .primary).resolve",
+     "let color = (BarColors.title(large: bar.showsLargeTitle) ?? environment.foregroundColor ?? .primary).resolve"),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "let tint = (environment.isEnabled ? Color.accentColor.resolve",
+     "let tint = (environment.isEnabled ? (environment._tint ?? BarColors.tint ?? Color.accentColor).resolve"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "        let labelWidth = tabs.compactMap",
+     """\
+        if let selected, runtime.toolbarVisibility.contains(where: { source in
+            guard source.modifier.tabBar == .hidden, let node = source.node, node.isMounted else { return false }
+            let scope = tabs[selected].node
+            return node._vphoneIsInside(scope) || scope._vphoneIsInside(node)
+        }) {
+            for index in tabs.indices {
+                tabs[index].shown = nil
+                tabs[index].icon = nil
+                tabs[index].badgeLabel = nil
+            }
+            return (tabs, .zero, selected)
+        }
+        let labelWidth = tabs.compactMap"""),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "?? PlatformMetrics.tabBarHeight + contentSize.height",
+     "?? (plan.bar.isEmpty ? 0 : PlatformMetrics.tabBarHeight) + contentSize.height"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "frame.height - PlatformMetrics.tabBarContentBottomInset",
+     "frame.height - (bar.isEmpty ? 0 : PlatformMetrics.tabBarContentBottomInset)"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "    private var enabled: Bool { environment.isEnabled }",
+     "    package var isInteractive: Bool { !bottomBar || !bar.isEmpty }\n    private var enabled: Bool { isInteractive && environment.isEnabled }"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "        let barRect = context.absoluteRect(bar)\n        let radius = bar.height / 2",
+     "        guard !bar.isEmpty else { return }\n        let barRect = context.absoluteRect(bar)\n        let radius = bar.height / 2"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "        let background = runtime.toolbarBackground(for: .tabBar)",
+     """\
+        let selected = selectedIndex.flatMap { tabs.indices.contains($0) ? tabs[$0].node : nil }
+        let background = runtime.toolbarBackground(for: .tabBar, in: selected)"""),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "selected ? (environment._tint ?? .accentColor) : .primary",
+     "selected ? (environment._tint ?? BarColors.selected ?? .accentColor) : (BarColors.unselected ?? .primary)"),
     ("@/UIKitWebCore/Views/UIResponder.swift", """\
 open class UIResponderBase {
     public init() {}
@@ -757,6 +1096,8 @@ open class UIResponderBase {
     open var cancelsTouchesInView = true
     open var requiresExclusiveTouchType = true
 """),
+    ("@/UIKitWebCore/Controls/UISearchBar.swift", "        searchTextField.searchBar = self\n",
+     "        setContentHuggingPriority(.defaultHigh, for: .vertical)\n        searchTextField.searchBar = self\n"),
     ("@/UIKitWebCore/Controls/UISearchBar.swift", "        if searchBarStyle != .minimal {\n            let band",
      "        if searchBarStyle != .minimal, backgroundImage == nil {\n            let band"),
     ("@/UIKitWebCore/Controls/UISearchBar.swift", "    static let height: CGFloat = 64\n",
@@ -857,6 +1198,16 @@ import Foundation
 """),
     ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "        guard let view = entry.view else {\n",
      "        guard let view = entry.view.map(_vphoneScreen) else {\n"),
+    ("Sources/SwiftUIWebCore/API/Presentation.swift",
+     "        let content = AnyView(_AlertContent(title: title, message: AnyView(message()), actions: AnyView(actions())))",
+     """\
+        let buttons = A.self == EmptyView.self ? AnyView(Button("OK") {}) : AnyView(actions())
+        let content = AnyView(_AlertContent(title: title, message: AnyView(message()), actions: buttons))"""),
+    ("Sources/SwiftUIWebCore/Runtime/PresentationNodes.swift",
+     "            let fill = dialog ? m.dialogGlassFill : (m.alertFill ?? m.presentationGlassFill)",
+     """\
+            let alert = environment._isDark ? environment._groupedCard : (m.alertFill ?? m.presentationGlassFill)
+            let fill = dialog ? m.dialogGlassFill : alert"""),
     ("Sources/SwiftUIWebCore/Runtime/PresentationNodes.swift", "presented.update(view: modifier.content.make())",
      "presented.update(view: content())"),
     ("Sources/SwiftUIWebCore/Runtime/PresentationNodes.swift", "kind: modifier.kind, view: modifier.content.make(), environment",
@@ -1023,7 +1374,7 @@ TypedNode<ModifiedContent<Content, _TaskModifier>>, _VphoneAppearing {
 
     /// The bar's region is unsafe for the selected tab, so its background continues under the bar.
     override package func providedSafeAreaInsets(for child: ViewNode) -> EdgeInsets {
-        guard bottomBar, let selectedIndex, selectedIndex < tabs.count, tabs[selectedIndex].node === child else { return EdgeInsets() }
+        guard bottomBar, !bar.isEmpty, let selectedIndex, selectedIndex < tabs.count, tabs[selectedIndex].node === child else { return EdgeInsets() }
         return EdgeInsets(top: 0, leading: 0, bottom: PlatformMetrics.tabBarContentBottomInset, trailing: 0)
     }
 
@@ -1129,6 +1480,8 @@ def install(src):
     for name, places in ENGINE.items():
         path = src / name
         texts[path] = insert(texts.get(path) or path.read_text(), places, name)
+    markdown = MARKDOWN.read_text()
+    texts[src / INLINE] += "\nextension _InlineMarkdown {\n" + markdown[markdown.index("    private static func entity("):]
     link = src / UIKIT / "UIKitWebCore/Layers/CADisplayLink.swift"
     texts[link] = "import WebFoundation\n" + texts[link]
     for path, text in texts.items():
@@ -1202,4 +1555,4 @@ def inputs():
     """Everything that decides the patched source."""
     folders = (HERE / "additions", HERE.parent / "Combine")
     return [Path(__file__), HERE / "reports.py", HERE / "symbols.py", HERE.parent / "icons.py", HERE.parent / "icons/icons.json",
-            HERE.parent / "icons/LICENSE.txt", STRINGS, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]
+            HERE.parent / "icons/LICENSE.txt", STRINGS, MARKDOWN, FONT / "Inter.woff2", text_tables(), *(path for folder in folders for path in sorted(folder.glob("*.swift")))]

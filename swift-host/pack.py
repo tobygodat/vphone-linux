@@ -38,11 +38,12 @@ root = Path(__file__).resolve().parent
 host = root / "swift-host"
 sys.path.insert(0, str(host))
 """
+MACHINES = {"x86_64-unknown-linux-gnu": "x86-64", "aarch64-unknown-linux-gnu": "Arm64"}
 HOST_FILES = (
-    "run", "live_pool.py", "render.py", "layout.py", "lists.py", "paint.py", "shades.py", "typeset.py", "text.py", "icons.py", "font/metrics.json", "font/serif.json",
-    "font/fitted.json", "font/Inter.woff2", "preview", "recorder/index.html", "recorder/preview.css", "recorder/preview.js", "replay", "replay.html",
+    "run", "live_pool.py", "render.py", "layout.py", "motion.py", "lists.py", "paint.py", "shades.py", "typeset.py", "text.py", "icons.py", "font/metrics.json", "font/serif.json",
+    "font/fitted.json", "font/Inter.woff2", "preview", "recorder/index.html", "recorder/preview.css", "recorder/film.js", "recorder/preview.js", "recorder/screen.js", "replay", "replay.html",
 )
-README = """Private Swift checks for x86-64 Linux, not iOS or an IPA.
+README = """Private Swift checks for {machine} Linux, not iOS or an IPA.
 Only run trusted bundles. This is native code, not a sandbox. Checks, compiled
 strings and results may contain private data. Hashes are not signatures.
 
@@ -97,7 +98,7 @@ def fingerprint(args):
     host = ("Batch.c", "LivePool.c", *(path.name for path in sorted(HERE.glob("*.swift"))), "preview_macro.py", "run", "pack.py",
             "support.py", "icons.py", "icons/icons.json", *(f"Combine/{path.name}" for path in sorted((HERE / "Combine").glob("*.swift"))),
             *(f"support/{path.name}" for path in sorted((HERE / "support").iterdir()) if path.is_file()),
-            *(f"{name}/{path.name}" for name in ("CoreGraphics", "UIKit") for path in sorted((HERE / name).glob("*.swift"))))
+            *(f"{name}/{path.name}" for name in ("CoreData", "CoreData/ModelGen", "CoreGraphics", "UIKit") for path in sorted((HERE / name).glob("*.swift"))))
     resources = {}
     if folder := args.resources:
         resources["resources"] = {str(p.relative_to(folder)): digest(p) for p in sorted(folder.rglob("*")) if p.is_file()}
@@ -112,7 +113,7 @@ def fingerprint(args):
 def requirements(app):
     elf = subprocess.check_output(["readelf", "-WdV", app], text=True, env=dict(os.environ, LC_ALL="C"))
     libraries = sorted(re.findall(r"\(NEEDED\).*?\[(.+?)\]", elf))
-    allowed = {"libc.so.6", "libm.so.6", "libstdc++.so.6", "libgcc_s.so.1", "ld-linux-x86-64.so.2"}
+    allowed = {"libc.so.6", "libm.so.6", "libstdc++.so.6", "libgcc_s.so.1", "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1"}
     if extra := set(libraries) - allowed - {"libcurl.so.4"}:
         raise ValueError(f"Unbundled dependencies: {', '.join(sorted(extra))}")
     if "(RUNPATH)" in elf or "(RPATH)" in elf:
@@ -128,8 +129,9 @@ def requirements(app):
 
 def write_bundle(app, args, inputs):
     target = json.loads(subprocess.check_output(["swiftc", "-print-target-info"]))
-    if target["target"]["triple"] != "x86_64-unknown-linux-gnu":
-        raise ValueError("Packing requires a Linux x86-64 Swift toolchain")
+    machine = MACHINES.get(target["target"]["triple"])
+    if not machine:
+        raise ValueError("Packing requires a Linux x86-64 or Arm64 Swift toolchain")
     license_dir = Path(target["paths"]["runtimeResourcePath"]).parents[1] / "share/swift"
     manifest = {
         "target": target["target"]["triple"],
@@ -147,6 +149,7 @@ def write_bundle(app, args, inputs):
             "preview": VIEWER + b'runpy.run_path(str(host / "preview"))["main"](root / "app")\n',
             "replay": VIEWER + b'runpy.run_path(str(host / "replay"))["main"]()\n',
             "README.txt": README.format(
+                machine=machine,
                 glibc=manifest["minimum_versions"]["GLIBC"],
                 curl=", plus libcurl4" if "libcurl.so.4" in manifest["libraries"] else "",
             ).encode(),
@@ -165,6 +168,8 @@ def write_bundle(app, args, inputs):
         if chosen:
             files["swift-host/icons/icons.json"] = chosen.encode()
             files["notices/Phosphor.txt"] = HERE / "icons/LICENSE.txt"
+        if "CoreData" in Support(args.sources).modules:
+            files["notices/SwiftUIWeb.txt"] = HERE / "notices/SwiftUIWeb.txt"
         folders = ["vphone-check", "vphone-check/swift-host", "vphone-check/swift-host/recorder", "vphone-check/swift-host/font",
                    "vphone-check/notices", *(["vphone-check/swift-host/icons"] if chosen else [])]
         if app.is_symlink() or "UIKit" in Support(args.sources).modules:
@@ -203,4 +208,4 @@ def write_bundle(app, args, inputs):
             archive.addfile(entry, io.BytesIO(data))
     if inputs != fingerprint(args):
         raise ValueError("Inputs changed while packing; rerun")
-    return {"bytes": args.prepare.stat().st_size, "sha256": digest(args.prepare)}
+    return {"machine": machine, "bytes": args.prepare.stat().st_size, "sha256": digest(args.prepare)}

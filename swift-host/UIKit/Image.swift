@@ -2,9 +2,12 @@
 @_spi(Resources) import CoreGraphics
 @_spi(Resources) import VPhoneAssets
 
+/// What `#imageLiteral` makes where nothing asks for another type.
+public typealias _ImageLiteralType = UIImage
+
 /// A PNG or JPEG picture, or a symbol by name. The host reads a picture's size and shows its bytes. It never changes
 /// pixels, so what would need that is missing, or stops the app with a message.
-open class UIImage: NSObject, @unchecked Sendable {
+open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
     public enum Orientation: Int, Sendable { case up, down, left, right, upMirrored, downMirrored, leftMirrored, rightMirrored }
     public enum RenderingMode: Int, Sendable { case automatic, alwaysOriginal, alwaysTemplate }
 
@@ -54,6 +57,12 @@ open class UIImage: NSObject, @unchecked Sendable {
     public convenience init?(named name: String, in bundle: Bundle?, compatibleWith traits: UITraitCollection?) {
         guard let asset = CatalogImage(name, bundle: bundle) else { return nil }
         self.init(.asset(asset), points: asset.size, scale: 3)
+    }
+    /// Stops the app if there is no such picture, as Apple's does.
+    public required convenience init(imageLiteralResourceName name: String) {
+        let asset = CatalogImage(name, bundle: nil)
+        if asset == nil { reportResource("#imageLiteral: there is no picture named \(name.debugDescription).") }
+        self.init(asset.map { .asset($0) } ?? .none, points: asset?.size ?? .zero, scale: 3)
     }
     public convenience init(resource: ImageResource) {
         let asset = CatalogImage(resource)

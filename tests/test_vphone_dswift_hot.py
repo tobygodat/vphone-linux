@@ -395,6 +395,79 @@ BARRED_EDITS = {
     "other tab content": ('Counter().tabItem', 'Text("New").tabItem', "restarted"),
     "condition of a child": ("Bool { count >= 0 }", "Bool { count > 0 }", "restarted"),
 }
+ROUTED = '''import SwiftUI
+
+@main struct Routed: App { var body: some Scene { WindowGroup { Screen() } } }
+
+struct Screen: View {
+    @State private var path: [Int] = []
+    @State private var helps = false
+    var body: some View {
+        NavigationStack(path: $path) {
+            VStack {
+                Button("Open") { path = [1, 2] }
+                Button("Help") { helps = true }
+                NavigationLink("One", value: 1)
+            }
+            .navigationTitle("Start")
+            .navigationDestination(for: Int.self) { Page(number: $0) }
+            .navigationDestination(isPresented: $helps) { Text("Help page") }
+        }
+    }
+}
+
+struct Page: View {
+    let number: Int
+    @State private var taps = 0
+    var body: some View {
+        Text("Page \\(number)")
+        Button("Counter \\(taps)") { taps += 1 }
+    }
+}
+'''
+ROUTED_EDITS = {
+    "page": ('"Page ', '"Sheet ', "patched"),
+    "title": ('"Start"', '"Begin"', None),
+    "destination": ("Page(number: $0)", "Page(number: $0 * 10)", None),
+    "other destination": ("Page(number: $0)", 'Text("Plain \\($0)")', "restarted"),
+    "value of the path": ("path = [1, 2]", "path = [1, 3]", None),
+    "destination goes away": ("            .navigationDestination(isPresented: $helps) { Text(\"Help page\") }\n", "", None),
+}
+EDITED = '''import SwiftUI
+
+@main struct Edited: App { var body: some Scene { WindowGroup { Screen() } } }
+
+struct Screen: View {
+    @State private var names = ["Ada", "Bo"]
+    @State private var picked = Set<String>()
+    var body: some View {
+        NavigationStack {
+            List(selection: $picked) {
+                Text("Picked \\(picked.count)")
+                ForEach(names, id: \\.self) { Row(name: $0) }.onDelete { names.remove(atOffsets: $0) }
+                Mode()
+            }.toolbar { EditButton() }
+        }
+    }
+}
+
+struct Row: View {
+    let name: String
+    var body: some View { Text("Row \\(name)") }
+}
+
+struct Mode: View {
+    @Environment(\\.editMode) private var mode
+    var body: some View { Text("Mode \\(mode?.wrappedValue.isEditing == true)") }
+}
+'''
+EDITED_EDITS = {
+    "row": ('"Row ', '"Line ', "patched"),
+    "mode": ('"Mode ', '"State ', "patched"),
+    "delete goes away": (".onDelete { names.remove(atOffsets: $0) }", "", None),
+    "selection goes away": ("List(selection: $picked)", "List", None),
+    "button goes away": (".toolbar { EditButton() }", "", None),
+}
 LABELED = '''import SwiftUI
 
 @main struct Labeled: App { var body: some Scene { WindowGroup { Screen() } } }
@@ -431,6 +504,38 @@ LABELED_EDITS = {
     "body of a style": ("configuration.title; configuration.icon", "configuration.icon; configuration.title"),
     "body of a style shows less": ("configuration.title; configuration.icon", "configuration.icon"),
     "icon beside a child with state": ('Text("Mark")', 'Text("Sign")'),
+}
+TOGGLED = '''import SwiftUI
+
+@main struct Toggled: App { var body: some Scene { WindowGroup { Screen() } } }
+
+struct Ticks: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View { HStack { configuration.label; Text(configuration.isOn ? "yes" : "no") } }
+}
+
+struct Screen: View {
+    @State private var on = true
+    var body: some View {
+        VStack {
+            Toggle("Plain", isOn: $on)
+            Toggle("Styled", isOn: $on).toggleStyle(Ticks())
+            Toggle(isOn: $on) { Counter() }.toggleStyle(Ticks())
+        }
+    }
+}
+
+struct Counter: View {
+    @State private var taps = 0
+    var body: some View { Button("Counter \\(taps)") { taps += 1 } }
+}
+'''
+TOGGLED_EDITS = {
+    "style added": ('Toggle("Plain", isOn: $on)', 'Toggle("Plain", isOn: $on).toggleStyle(.button)'),
+    "own style added": ('Toggle("Plain", isOn: $on)', 'Toggle("Plain", isOn: $on).toggleStyle(Ticks())'),
+    "style of a view without state": ('Toggle("Styled", isOn: $on).toggleStyle(Ticks())', 'Toggle("Styled", isOn: $on).toggleStyle(.switch)'),
+    "style goes away": ('Toggle("Styled", isOn: $on).toggleStyle(Ticks())', 'Toggle("Styled", isOn: $on)'),
+    "body of a style": ('configuration.label; Text(configuration.isOn ? "yes" : "no")', 'Text(configuration.isOn ? "on" : "off"); configuration.label'),
+    "style shows no label": ('configuration.label; Text', 'Text'),
 }
 PAGED = '''import SwiftUI
 
@@ -693,6 +798,39 @@ class HotTests(unittest.TestCase):
                     self.assertIn(expected, titles)
                 self.finish(process)
 
+    def test_edits_to_rows_out_of_view(self):
+        """A patch reaches the rows built after it, and what is scrolled away keeps its state."""
+        for holder in ("List {", "ScrollView { LazyVStack {"):
+            source = f"""import SwiftUI
+                struct Line: View {{ let id: Int; @State private var n = 0; var body: some View {{ Button("Row \\(id) \\(n)") {{ n += 1 }}.frame(height: 60) }} }}
+                struct Desk: View {{
+                    var body: some View {{ {holder} ForEach(0..<90, id: \\.self) {{ Line(id: $0) }} }} {"}" * (holder.count("{") - 1)} }}
+                }}
+                @main struct Main: App {{ var body: some Scene {{ WindowGroup {{ Desk() }} }} }}
+                """
+            app = self.work / "Desk.swift"
+            for name, old, new, result in (
+                ("text", '"Row ', '"Line ', "patched"), ("action", "n += 1", "n += 10", "patched"), ("count", "0..<90", "0..<80", "restarted"),
+            ):
+                with self.subTest(name, holder=holder):
+                    app.write_text(source)
+                    process, _ = self.start([app], "--hot")
+                    for step in (["tap", "Row 1 0"], ["scroll", "Row 60 0"], ["tap", "Row 60 0"]):
+                        self.send(process, *step)
+                    app.write_text(source.replace(old, new))
+                    reply = self.send(process, "reload")
+                    self.assertEqual(reply["reload"], result, reply)
+                    if result == "restarted":
+                        self.finish(process)
+                        continue
+                    word = "Line" if name == "text" else "Row"
+                    self.assertIn(f"{word} 60 1", [item["title"] for item in reply["items"]])
+                    items = self.send(process, "tap", f"{word} 60 1")["items"]
+                    self.assertIn(f"{word} 60 {11 if name == 'action' else 2}", [item["title"] for item in items])
+                    items = self.send(process, "scroll", f"{word} 1 1")["items"]
+                    self.assertIn(f"{word} 1 1", [item["title"] for item in items])
+                    self.finish(process)
+
     def test_views_with_unchanged_inputs_show_the_new_code(self):
         app = self.work / "Redraws.swift"
         app.write_text(base := REDRAWS.replace("MADE", ""))
@@ -715,6 +853,7 @@ class HotTests(unittest.TestCase):
         app.write_text(base.replace('Text("Fixed text")', """ScrollView {
             Toggle("New toggle", isOn: .constant(true)).rotationEffect(.degrees(5))
             Capsule().fill(AngularGradient(colors: [.red, .blue], center: .center))
+            Path { $0.addArc(center: .zero, radius: 9, startAngle: .zero, endAngle: .degrees(90), clockwise: false) }.stroke(.red)
         }"""))
         reply = self.send(process, "reload")
         self.assertEqual(reply["reload"], "patched", reply)
@@ -843,16 +982,79 @@ class HotTests(unittest.TestCase):
                 self.finish(process)
                 self.assertEqual(screens, fresh[len(before) - 1:])
 
+    def test_edits_below_a_pushed_screen(self):
+        app, other = self.work / "Routed.swift", self.work / "fresh" / "Routed.swift"
+        other.parent.mkdir()
+        for name, (old, new, kind) in ROUTED_EDITS.items():
+            with self.subTest(name):
+                self.assertEqual(ROUTED.count(old), 1)
+                app.write_text(ROUTED)
+                process, _ = self.start([app], "--hot")
+                self.send(process, "tap", "Open")
+                self.send(process, "tap", "Counter 0")
+                app.write_text(text := ROUTED.replace(old, new))
+                reply = self.send(process, "reload")
+                self.finish(process)
+                self.assertIn(reply["reload"], (kind,) if kind else ("patched", "restarted"), reply)
+                other.write_text(text)
+                process, first = self.start([other])
+                if reply["reload"] == "restarted":
+                    items = first["items"]
+                else:
+                    # The path was set before the edit.
+                    self.send(process, "tap", "Open")
+                    items = self.send(process, "tap", "Counter 0")["items"]
+                    if name == "value of the path":
+                        for item in items:
+                            item["title"] = item["title"].replace("Page 3", "Page 2")
+                self.finish(process)
+                self.assertEqual(reply["items"], items)
+
+    def test_edits_in_edit_mode(self):
+        app, other = self.work / "Edited.swift", self.work / "fresh" / "Edited.swift"
+        other.parent.mkdir()
+        steps = [["tap", "Edit"], ["tap", "Row Bo"]]
+        for name, (old, new, kind) in EDITED_EDITS.items():
+            with self.subTest(name):
+                self.assertEqual(EDITED.count(old), 1)
+                app.write_text(EDITED)
+                process, _ = self.start([app], "--hot")
+                for step in steps:
+                    before = self.send(process, *step)["items"]
+                app.write_text(text := EDITED.replace(old, new))
+                reply = self.send(process, "reload")
+                self.finish(process)
+                self.assertIn(reply["reload"], (kind,) if kind else ("patched", "restarted"), reply)
+                if reply["reload"] == "patched" and name in ("selection goes away", "button goes away"):
+                    # A new app has nothing to tap that leads to this screen. The mode and the selection stay.
+                    left = [item["title"] for item in before if name[0] == "s" or item.get("target") != "Done"]
+                    self.assertEqual([item["title"] for item in reply["items"]], left)
+                    continue
+                other.write_text(text)
+                process, first = self.start([other])
+                items = first["items"]
+                if reply["reload"] != "restarted":
+                    for step in steps:
+                        items = self.send(process, step[0], step[1].replace("Row", "Line" if name == "row" else "Row"))["items"]
+                self.finish(process)
+                self.assertEqual(reply["items"], items)
+
     def test_edits_of_labels(self):
+        self.check_edits(LABELED, LABELED_EDITS)
+
+    def test_edits_of_toggles(self):
+        self.check_edits(TOGGLED, TOGGLED_EDITS)
+
+    def check_edits(self, source, edits):
         app, other = self.work / "Labeled.swift", self.work / "fresh" / "Labeled.swift"
         other.parent.mkdir()
-        for name, (old, new) in LABELED_EDITS.items():
+        for name, (old, new) in edits.items():
             with self.subTest(name):
-                self.assertEqual(LABELED.count(old), 1)
-                app.write_text(LABELED)
+                self.assertEqual(source.count(old), 1)
+                app.write_text(source)
                 process, _ = self.start([app], "--hot")
                 self.send(process, "tap", "Counter 0")
-                app.write_text(text := LABELED.replace(old, new))
+                app.write_text(text := source.replace(old, new))
                 reply = self.send(process, "reload")
                 self.finish(process)
                 self.assertIn(reply["reload"], ("patched", "restarted"), reply)
@@ -861,6 +1063,37 @@ class HotTests(unittest.TestCase):
                 items = first["items"] if reply["reload"] == "restarted" else self.send(process, "tap", "Counter 0")["items"]
                 self.finish(process)
                 self.assertEqual(reply["items"], items)
+
+    def test_return_runs_the_edited_action(self):
+        text = """import SwiftUI
+struct Ask: View {
+    @State private var term = ""
+    @State private var found = "None"
+    @FocusState private var focus: Int?
+    var body: some View {
+        VStack {
+            TextField("Term", text: $term).focused($focus, equals: 1).onSubmit { found = "Old \\(term)" }
+            Text(found)
+            Text("At \\(focus ?? 0)")
+        }
+    }
+}
+@main struct AskApp: App { var body: some Scene { WindowGroup { Ask() } } }
+"""
+        app = self.work / "Ask.swift"
+        for name, old, new in (("action", '"Old ', '"New '), ("added", 'Text(found)', 'Text(found).onSubmit {}')):
+            with self.subTest(name):
+                app.write_text(text)
+                process, _ = self.start([app], "--hot")
+                self.send(process, "enter", "Term", "tea")
+                app.write_text(text.replace(old, new))
+                reply = self.send(process, "reload")
+                self.assertIn(reply["reload"], ("patched", "restarted"), reply)
+                self.send(process, "enter", "Term", "tea")
+                items = json.dumps(self.send(process, "submit", "Term")["items"])
+                self.finish(process)
+                self.assertIn("New tea" if name == "action" else "Old tea", items)
+                self.assertIn("At 0", items)
 
     def test_edits_of_picker_styles_and_pages(self):
         app, other = self.work / "Paged.swift", self.work / "fresh" / "Paged.swift"

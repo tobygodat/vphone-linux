@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <fcntl.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -13,12 +14,24 @@
 typedef void (*initializer)(int, char **, char **);
 extern initializer __init_array_start[], __preinit_array_start[], __preinit_array_end[];
 
+/* The id that Swift keeps for its locks. Batch.c says why Dispatch's id stays. */
+extern __thread pid_t swift_id __asm__("_ZZN5swift14threading_impl5linux13ulock_get_tidEvE3tid") __attribute__((visibility("hidden")));
+
+void swift_host_forked(pid_t parent) {
+    if (swift_id == parent) swift_id = getpid();
+}
+
 static void follow(pid_t parent) {
     if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(2);
 }
 
 static void prepare(int *fds, pid_t parent, char **argv) {
     if (setsid() < 0 || fchdir(fds[2])) _exit(2);
+    if (getenv("VPHONE_LOG")) {
+        int log = open("app.log", O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+        if (log < 0 || dup2(log, 2) < 0 || unsetenv("VPHONE_LOG")) _exit(2);
+        close(log);
+    }
     close(fds[2]);
     char *path = getcwd(NULL, 0);
     if (!path || setenv("HOME", path, 1) || setenv("TMPDIR", path, 1) ||
@@ -30,7 +43,8 @@ static void prepare(int *fds, pid_t parent, char **argv) {
     snprintf(argv[4], 11, "%010d", parent);
 }
 
-__attribute__((constructor(101)))
+/* Before the routine that Arm's compiler library runs first, which has priority 90. */
+__attribute__((constructor(1)))
 static void live_pool(int argc, char **argv, char **env) {
     if (argc != 5 || strcmp(argv[1], "--swift-host-fork")) return;
     if (strlen(argv[2]) != 10 || strlen(argv[3]) != 10 || strlen(argv[4]) != 10) _exit(2);

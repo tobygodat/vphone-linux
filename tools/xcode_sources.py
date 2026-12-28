@@ -125,7 +125,7 @@ def synchronized_files(folder, excluded, observe):
             if not path.name.isprintable() or path.name.startswith("."):
                 raise ValueError(f"unsupported synchronized path: {str(path)!r}")
             if path.is_dir():
-                if path.suffix == ".xcassets":
+                if path.suffix in (".xcassets", ".xcdatamodeld", ".xcdatamodel"):
                     continue
                 if "." in path.name and path.suffix != ".lproj":
                     raise ValueError(f"unsupported synchronized folder: {path}")
@@ -148,6 +148,7 @@ class Project:
         self.obj(self.main, "PBXGroup")
         self.parents = {}
         self.exceptions = set()
+        self.models = []
         for ref in self.objects:
             node = self.obj(ref)
             kind = field(node, "isa")
@@ -299,6 +300,11 @@ class Project:
                 excluded.add(path)
         return sorted(synchronized_files(folder, excluded, self.observe))
 
+    def is_model(self, ref):
+        """Xcode lists a Core Data model among the sources, because it generates classes from it."""
+        source = self.obj(ref, "PBXBuildFile").get("fileRef")
+        return source is not None and self.obj(source)["isa"] == "XCVersionGroup"
+
     def explicit_file(self, ref):
         item = self.obj(ref, "PBXBuildFile")
         if extra := set(item) - {"isa", "fileRef"}:
@@ -324,7 +330,8 @@ class Project:
             return self.synchronized(groups[0], target)
         if self.exceptions:
             raise ValueError("synchronized exceptions with explicit app sources are unsupported")
-        return [self.explicit_file(ref) for ref in sources]
+        self.models = [ref for ref in sources if self.is_model(ref)]
+        return [self.explicit_file(ref) for ref in sources if ref not in self.models]
 
 
 def resolve(bundle, *, observe=lambda path: None, visit=lambda project, target: None):

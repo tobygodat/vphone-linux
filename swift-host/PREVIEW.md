@@ -14,6 +14,8 @@ This is the [Linux Swift subset](README.md#compatibility), not an iOS runtime. B
 
 Select **Phone layout** by the view name for a light, 402 × 874 preview with centered content, compact controls and wrapping labels. The drawing grows vertically for long screens. Fields show one line; focus a field or use **Inspect** to see its full value. The preview draws text in [Inter](font/README.md), an open font, at widths close to those on an iPhone. It has no device fonts and no native layout engine.
 
+When a list or lazy stack has rows out of view, **Scroll down** and **Scroll up** move it by 600 points and record a `scroll` step.
+
 Switch layouts at any time in the recorder, including with `--watch`. Switching redraws the same Swift state without replaying actions or changing exported checks. The default recorder view, CLI captures and packed runs keep the 390-wide semantic drawing. The [offline HTML replay](README.md#inspect-a-finished-run-offline) opens complete captures in Phone layout and lets you switch back.
 
 ## Run each action once
@@ -39,6 +41,12 @@ A live check describes the running app, not a fresh test. The command above runs
 - **End session** stops the app and keeps the recording in the tab. **New recording** starts a fresh app and clears the steps. Export first. Closing or reloading the tab discards the recording. The server stops the app after two minutes without an action, even if the tab disappears.
 - A failed check ends the session. You can export the failed step. After a crash, timeout, or lost connection, only steps with a Swift response remain. An interrupted action may have run. The recorder never retries it or replays the prefix.
 - `--timeout` applies per live response. The same 128-step and 32 KiB limits apply to the recording. Use the default mode for **Undo** and **Replay**. Use `--watch` instead of `--live` to reload sources or import checks.
+
+### Watch animations
+
+After a tap, the live preview plays the app's animations and transitions at 60 frames a second. The app itself is already at the end, so you can tap again right away. The server sends each movement once, with only the parts of the picture that change. An endless animation, such as a pulsing dot, repeats its last round until your next action. A movement plays for at most 4 seconds, or 8 with an endless one. Nothing plays if your system asks for reduced motion.
+
+The recording doesn't change: exported checks go straight to the final screens. To check a moment in between, add [`pump`](README.md#animation) to them by hand.
 
 ### Edit while you record
 

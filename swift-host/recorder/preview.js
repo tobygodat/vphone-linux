@@ -17,12 +17,7 @@ let watch;
 let revision;
 let live;
 let changed = false;
-
-function element(tag, text) {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  return node;
-}
+let playing;
 
 function selectPane(id) {
   for (const tab of tabs) {
@@ -77,25 +72,6 @@ $("#assertion").onsubmit = event => {
   record(["eventually", exact.value, limit.value]);
 };
 
-function position(control, label, kind, box) {
-  const hit = label.closest("[data-hit]")?.dataset.hit;
-  let x, y, width, height;
-  if (hit) {
-    [x, y, width, height] = hit.split(" ").map(Number);
-  } else {
-    const toggle = kind === "toggle";
-    const rect = toggle ? label.previousElementSibling.previousElementSibling : label.previousElementSibling;
-    x = toggle ? label.x.baseVal[0].value : rect.x.baseVal.value;
-    y = rect.y.baseVal.value - (toggle ? 8 : 0);
-    width = rect.x.baseVal.value + rect.width.baseVal.value - x;
-    height = rect.height.baseVal.value + (toggle ? 16 : 0);
-  }
-  control.style.left = `${100 * x / box.width}%`;
-  control.style.top = `${100 * y / box.height}%`;
-  control.style.width = `${100 * width / box.width}%`;
-  control.style.height = `${100 * height / box.height}%`;
-}
-
 function controlCounts(items) {
   const counts = new Map();
   for (const {kind, title, target, disabled} of items) {
@@ -130,24 +106,30 @@ function draw(frame) {
   drawScreen(frame);
 }
 
-phone.onchange = () => drawScreen(lastFrame);
+phone.onchange = () => {
+  stopFilm();
+  drawScreen(lastFrame);
+};
 
-function drawScreen({svg, phone: light, items, failed}) {
+function stopFilm() {
+  playing?.stop();
+  playing = null;
+}
+
+function drawScreen({svg, phone: light, items, scrolls, failed}) {
+  stopFilm();
+  $("#down").hidden = $("#up").hidden = !scrolls;
+  $("#down").disabled = $("#up").disabled = !!failed;
   const correction = !live && failed && steps[failed - 1][0] === "expect";
   $("#screen").classList.toggle("phone", phone.checked);
-  const picture = new DOMParser().parseFromString(phone.checked ? light : svg, "image/svg+xml").documentElement;
-  for (const style of picture.querySelectorAll("style")) {
-    const [, name, url] = style.textContent.match(/font-family:"(\w+)";src:url\("([^"]+)"\)/);
-    if (![...document.fonts].some(font => font.family === name)) document.fonts.add(new FontFace(name, `url("${url}")`));
-    style.remove();
-  }
+  const picture = parsePicture(phone.checked ? light : svg);
   const labels = picture.querySelectorAll("text:not([data-aside])");
   if (labels.length !== items.length) throw new Error("Unexpected Swift screen layout.");
   const inspector = document.createDocumentFragment();
   const counts = controlCounts(items);
-  let editing = controls.querySelector("input:focus");
+  let editing = controls.querySelector('input[data-kind="field"]:focus');
   let index = 0;
-  items.forEach(({kind, title, target, value, disabled}, i) => {
+  items.forEach(({kind, title, name, target, value, disabled, fraction}, i) => {
     const label = labels[i];
     const field = kind === "field";
     const matches = counts.get(target.normalize());
@@ -174,7 +156,8 @@ function drawScreen({svg, phone: light, items, failed}) {
       return;
     }
 
-    const tag = field ? "input" : "button";
+    const slider = kind === "slider";
+    const tag = field || slider ? "input" : "button";
     let control = controls.children[index++];
     if (editing && field && !disabled && matches.enabled === 1 && editing.dataset.target === target) {
       while (control !== editing) {
@@ -184,16 +167,17 @@ function drawScreen({svg, phone: light, items, failed}) {
       editing = null;
     }
     if (control === editing || control?.dataset.kind !== kind || control.dataset.target !== target ||
-        (live && !field && control.matches(":active") && control.getAttribute("aria-label") !== (title || target))) {
+        (live && !field && control.matches(":active") && control.getAttribute("aria-label") !== (name || title || target))) {
       const next = document.createElement(tag);
       next.dataset.kind = kind;
       next.dataset.target = target;
+      if (slider) Object.assign(next, {type: "range", min: 0, max: 1, step: 0.01});
       if (control === editing) editing.before(next);
       else if (control) control.replaceWith(next);
       else controls.append(next);
       control = next;
     }
-    control.setAttribute("aria-label", title || target);
+    control.setAttribute("aria-label", name || title || target);
     if (kind === "button" && value !== null) control.setAttribute("aria-description", value);
     else control.removeAttribute("aria-description");
     control.disabled = disabled;
@@ -216,6 +200,10 @@ function drawScreen({svg, phone: light, items, failed}) {
       control.onkeydown = event => {
         if (event.key === "Enter" && !event.isComposing) control.blur();
       };
+    } else if (slider) {
+      control.value = fraction;
+      control.setAttribute("aria-valuetext", value);
+      control.onchange = () => record(["slide", target, control.value]);
     } else {
       if (kind === "toggle") {
         control.setAttribute("role", "switch");
@@ -296,7 +284,10 @@ function unavailable(label, detail, hint) {
 }
 
 function show(frame, elapsed, replay) {
+  const goesOn = playing?.film.loop != null && !frame.film && isCheck(steps.at(-1)?.[0]) ? playing.film : null;
   draw(frame);
+  const film = frame.film ?? goesOn;
+  if (film && !frame.failed) playing = {film, stop: playFilm($("#picture"), film, $("#picture").firstElementChild)};
   displaySteps(frame);
   if (frame.failed) {
     const step = steps[frame.failed - 1];
@@ -324,7 +315,7 @@ function show(frame, elapsed, replay) {
 function postLive(action, token, body, options) {
   return fetch(`/live/${action}`, {
     method: "POST",
-    headers: {"Content-Type": "application/json", "X-Revision": token},
+    headers: {"Content-Type": "application/json", "X-Revision": token, "X-Layout": phone.checked ? "phone" : "plain"},
     body: JSON.stringify(body),
     ...options,
   });
@@ -357,7 +348,7 @@ function idle() {
 }
 
 function stillAvailable(before, after, [op, target]) {
-  if (isCheck(op)) return true;
+  if (isCheck(op) || op === "scroll") return true;
   const matches = items => items.filter(item => item.kind !== "text" && !item.disabled && item.target === target);
   const previous = matches(before);
   const current = matches(after);
@@ -645,6 +636,8 @@ async function start() {
   }
 }
 
+$("#down").onclick = () => record(["scroll", "600"]);
+$("#up").onclick = () => record(["scroll", "-600"]);
 $("#undo").onclick = () => run(steps.slice(0, -1));
 $("#reset").onclick = () => run([]);
 $("#replay").onclick = () => run(steps, true);

@@ -14,8 +14,10 @@ enum MainThread {
     /// Call this on the main thread first.
     static func note() { _ = main }
 
+    static var isCurrent: Bool { pthread_equal(main.id, pthread_self()) != 0 }
+
     static func require(for what: StaticString) {
-        if pthread_equal(main.id, pthread_self()) == 0 {
+        if !isCurrent {
             fatalError("\(what) from a background thread. This host needs the main thread for it. Use DispatchQueue.main.async or @MainActor.")
         }
     }
@@ -38,6 +40,9 @@ enum MainThread {
         // The property holds its new value by then, also when another thread sets it.
         return withObservationTracking(code, didSet: { tracking in
             tracking.cancel()
+            #if VPHONE_EVENTUALLY
+            Motion.willChange()
+            #endif
             Changes.shared.add(reader)
         })
         #else
@@ -65,6 +70,9 @@ final class Probe: Observable, @unchecked Sendable {
                 self.tracking = tracking
             } else {
                 tracking.cancel()
+                #if VPHONE_EVENTUALLY
+                Motion.willChange()
+                #endif
                 Changes.shared.add(reader)
             }
         })
@@ -109,6 +117,8 @@ final class Changes: @unchecked Sendable {
     private let lock = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
     private var readers: [Reader] = []
     private var late: [Reader] = []
+    private var isOwn = false
+    private let main = pthread_self()
 
     private init() { pthread_mutex_init(lock, nil) }
 
@@ -118,14 +128,16 @@ final class Changes: @unchecked Sendable {
         defer { pthread_mutex_unlock(lock) }
         readers.append(reader)
         if again { late.append(reader) }
+        if pthread_equal(main, pthread_self()) != 0 { isOwn = true }
     }
 
-    func take() -> [Reader] {
+    /// `isOwn` tells whether the main thread made any of these changes, rather than other threads all of them.
+    func take() -> (readers: [Reader], isOwn: Bool) {
         pthread_mutex_lock(lock)
         defer { pthread_mutex_unlock(lock) }
-        guard !readers.isEmpty else { return [] }
-        defer { (readers, late) = (late, []) }
-        return readers
+        guard !readers.isEmpty else { return ([], false) }
+        defer { (readers, late, isOwn) = (late, [], false) }
+        return (readers, isOwn)
     }
 }
 
@@ -185,6 +197,9 @@ final class Watch {
             subscription.request(.unlimited)
         }
         func receive(_ input: Input) -> Subscribers.Demand {
+            #if VPHONE_EVENTUALLY
+            Motion.willChange()
+            #endif
             Changes.shared.add(reader, again: pthread_equal(main, pthread_self()) == 0)
             return .none
         }
