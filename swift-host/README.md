@@ -1024,7 +1024,7 @@ Places follow recordings of Apple's simulator. Text sizes, the width of a segmen
 
 `Measurement.formatted()`, `.measurement(width:usage:)` and `MeasurementFormatter` have English unit names. As on Apple, a length, temperature, speed, mass or volume is shown in the unit that the locale's region uses, unless you ask for `.asProvided`. They aren't compared with a recording from Apple.
 
-Formats without an explicit locale use `LC_ALL`, then `LC_MONETARY` for currency or `LC_NUMERIC` for percentages, then `LANG`. Set `LC_ALL=en_US.UTF-8` for repeatable US output on any worker, or pin the format with `.locale(...)`. `Locale.current` in your own code is still Linux Foundation's value, which ignores these variables.
+**The device is set to the United States**, like a new iPhone simulator: `Locale.current` is `en_US`, prices from a `NumberFormatter` are in dollars, and weeks start on Sunday. For another region, set `LC_ALL` or `LANG`, as in `LC_ALL=de_DE.UTF-8 ./vphone swift ...`. `LC_ALL` wins, and `C` or `POSIX` counts as none. Formats without a locale of their own also follow `LC_MONETARY` for currency, `LC_NUMERIC` for percentages and `LC_TIME` for `Text(date, style:)`, ahead of `LANG`. Set `LC_ALL=en_US.UTF-8` if a worker may have another `LANG`, or pin the format with `.locale(...)`. App texts keep [their own language](RESOURCES.md).
 
 ### Control labels and form metadata
 
