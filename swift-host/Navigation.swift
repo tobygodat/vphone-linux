@@ -93,8 +93,10 @@ extension ViewTree {
         }
         // An `EmptyView` as label hides a link that only its binding opens.
         if case .ready(let nodes) = label.content, nodes.isEmpty { return [] }
-        var nodes = render(Button.styled(role: nil, label: label, views, isLink: true, action: tap))
-        if destination == nil, value == nil { for index in nodes.indices { nodes[index].disabled = true } }
+        // In a list that is edited, no link opens. iOS says so only of those with a destination.
+        let isShut = section != nil && EditState.mode(in: self).wrappedValue.isEditing
+        var nodes = render(Button.styled(role: nil, label: label, views, isLink: true, action: isShut ? {} : tap))
+        if destination == nil && value == nil || destination != nil && isShut { for index in nodes.indices { nodes[index].disabled = true } }
         return nodes
     }
 

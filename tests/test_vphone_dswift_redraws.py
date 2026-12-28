@@ -226,6 +226,30 @@ struct Gap: View {
 }
 """
 
+# From PlainFields in swiftui-reference.
+PLAIN = """import SwiftUI
+
+final class Plain: ObservableObject {
+    var name = "one"
+    var note = ""
+    var secret = ""
+    var on = true
+    @Published var turns = 0
+}
+struct Fields: View {
+    @StateObject private var model = Plain()
+    var body: some View {
+        let _ = print("Fields")
+        TextField("Name", text: $model.name)
+        TextField("Tall", text: $model.note, axis: .vertical)
+        SecureField("Secret", text: $model.secret)
+        Toggle("Switch", isOn: $model.on)
+        Text("Reads \\(model.name) \\(model.on ? "on" : "off")")
+        Button("Turn") { model.turns += 1 }
+    }
+}
+"""
+
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs Swift on PATH")
 class Redraws(unittest.TestCase):
@@ -359,6 +383,14 @@ class Redraws(unittest.TestCase):
         for (name, (_, bodies)), log in zip(steps.items(), logs, strict=True):
             with self.subTest(name):
                 self.assertEqual(log, first + bodies)
+
+    def test_a_control_shows_a_property_that_tells_nobody_and_the_rest_waits(self):
+        logs = self.run_app(PLAIN, "Fields", {"main": [
+            ["enter", "Name", "two"], ["value", "Name", "two"], ["expect", "Reads one on"], ["enter", "Tall", "a\nb"], ["value", "Tall", "a\nb"],
+            ["enter", "Secret", "hush"], ["value", "Secret", "hush"], ["tap", "Switch"], ["value", "Switch", "off"], ["expect", "Reads one on"],
+            ["tap", "Turn"], ["expect", "Reads two off"], ["value", "Name", "two"], ["value", "Switch", "off"],
+        ]})
+        self.assertEqual(logs, [["Fields", "Fields"]])
 
     def test_changes_on_other_threads_reach_the_screen(self):
         check = [["tap", "Start"], ["eventually", "Model 3,000", "20000"], ["eventually", "Store 3,000", "20000"]]
