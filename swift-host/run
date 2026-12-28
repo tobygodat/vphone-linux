@@ -257,7 +257,7 @@ def build(args, *, eventual=False, portable=False, flow=False, host_only=None):
     if portable or hot_host or getattr(args, "prepare", None):
         app_flags.append("-O")
     else:
-        app_flags.extend(["-Onone", "-Xfrontend", "-assert-config", "-Xfrontend", "Release"])
+        app_flags.extend(["-Onone", "-Xfrontend", "-assert-config", "-Xfrontend", "Release", "-Xcc", "-Os"])
     if args.default_isolation != "nonisolated":
         app_flags.extend(["-default-isolation", args.default_isolation])
     for name in filter(None, models):

@@ -267,7 +267,7 @@ When the host needs rebuilding, it uses two Swift compiler jobs if Linux allows 
 
 After an edit to an app with two or more files, Swift recompiles the changed files and the files that depend on them, then links a new app. The host compares file contents, not timestamps. A new file list, compiler or host starts from scratch. Files with warnings compile again each time, so the warnings stay visible. After an error, the next build starts from the last good one.
 
-Ordinary checks use `-Onone` for your app with release assertions, so `assert` stays off. Swift uses the same flags from the first check so that it can reuse unchanged files on an edit. CPU-heavy app code may run slower. Prepared apps, [packed workers](../docs/HEADLESS.md#pack-checks-for-an-offline-worker) and the grid use `-O`.
+Ordinary checks use `-Onone` for your app with release assertions, so `assert` stays off. Swift uses the same flags from the first check so that it can reuse unchanged files on an edit. The Clang importer keeps `-Os` so the app can reuse the host's C modules. CPU-heavy app code may run slower. Prepared apps, [packed workers](../docs/HEADLESS.md#pack-checks-for-an-offline-worker) and the grid use `-O`.
 
 ### Download a verified Linux host
 
