@@ -8,11 +8,13 @@ public enum BlendMode: String, Hashable, Sendable {
 extension View {
     public func blendMode(_ blendMode: BlendMode) -> some View {
         switch blendMode {
-        case .destinationOver, .destinationOut, .plusDarker:
+        case .destinationOver, .destinationOut:
             Host.unsupported = "The host can't draw blendMode(.\(blendMode))."
             return group
         // What is behind is opaque nearly always, and then these two are the same.
         case .normal, .sourceAtop: return group
+        // A browser has no such mode. This one is the same over white and for black, and a little lighter between.
+        case .plusDarker: return effect("blend", [], ",\"multiply\"")
         default: return effect("blend", [], ",\"\(blendMode.rawValue)\"")
         }
     }

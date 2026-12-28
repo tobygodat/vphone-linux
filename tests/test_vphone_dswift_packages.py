@@ -148,6 +148,24 @@ class PackageTests(unittest.TestCase):
                 fetch.Record(cache, "/apps/one").forget()
                 self.assertEqual(choose(major, fetch.Record(cache, "/apps/one")), "1.12.0")
 
+    def test_local_packages_are_where_the_project_says(self):
+        """Some stand beside the project's folder or in Vendor, where the search for a Package.swift doesn't look, and name others by their path."""
+        needs = {"Kit": ["Vendor/Runtime", "Missing"], "Vendor/Runtime": ["Kit"], "App/Vendor/Clock": [], "App/Own": []}
+        for name in needs:
+            (self.work / name).mkdir(parents=True)
+            (self.work / name / "Package.swift").write_text(f"// {name}")
+
+        def manifest(folder, saved, container):
+            name = str(folder.relative_to(self.work))
+            return {"name": name, "dependencies": [{"fileSystem": [{"identity": other.lower(), "path": os.path.normpath(os.path.join(
+                "/tmp/package", os.path.relpath(other, name)))}]} for other in needs[name]]}
+
+        found = fetch.named(self.work / "App", [{"relativePath": "../Kit"}, {"relativePath": "Vendor/Clock"}, {"relativePath": "Own"}, {"relativePath": "../Gone"}])
+        with mock.patch.object(fetch, "manifest", manifest):
+            packages, problems = fetch.resolve(found, self.work / "cache", None)
+        self.assertEqual({str(folder.relative_to(self.work)) for folder, _ in packages.values()}, set(needs))
+        self.assertEqual(problems, {})
+
     def test_an_app_without_packages_fetches_nothing(self):
         (self.work / "Podfile").write_text("pod 'Alamofire', '~> 5.1'\n")
         self.source.write_text("import SwiftUI\nimport MapKit\n")
@@ -259,6 +277,40 @@ public func word(_ n: Int) -> String {
 }
 """})
         built = self.run_app(plan, "asked")
+        self.assertTrue(built["ok"], built)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_package_keeps_to_its_own_side_and_names(self):
+        """swift-system, swift-numerics, Yams and swift-log need this. Greetings asks for the `Logger` of iOS, and Words has its own."""
+        plan = self.package(**{"Sources/Greetings/Two/Text.swift": """import Foundation
+import os
+let log = Logger(subsystem: "greetings", category: "text")
+final class Cache {
+    let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+    init() { source.setEventHandler { [weak self] in _ = self }; source.resume() }
+    deinit { source.cancel() }
+}
+""", "Sources/Logs/Logs.swift": "public struct Logger { public init() {}; public func say(_ n: Int) -> String { \"Hello \\(n)\" } }\n",
+                               "Sources/Names/Names.swift": "#if os(iOS)\npublic func half(_ x: Double) -> Double { apple_half(x) }\n#else\npublic func half(_ x: Double) -> Double { x / 2 }\n#endif\n",
+                               "Sources/Shims/shims.c": "#include \"Shims.h\"\n",
+                               "Sources/Shims/include/Shims.h": "#if __APPLE__\nstatic inline double apple_half(double x) { return x / 2; }\n#endif\n",
+                               "Sources/Words/Words.swift": """import Logs
+import Names
+#if ON_DARWIN
+import Darwin.Mach
+#elseif os(Linux)
+import Glibc
+#endif
+public func word(_ n: Int) -> String { Logger().say(Int(half(Double(n * 2)))) }
+"""})
+        data = json.loads(plan.read_text())
+        targets = data["packages"]["greetings"][1]["targets"]
+        targets[1]["dependencies"] = [{"byName": ["Logs", None]}, {"byName": ["Names", None]}]
+        targets[1]["settings"] = [{"tool": "swift", "kind": {"define": {"_0": "ON_DARWIN"}}, "condition": {"platformNames": ["macos", "ios"]}}]
+        targets += [{"name": "Logs", "type": "regular"}, {"name": "Shims", "type": "regular"},
+                    {"name": "Names", "type": "regular", "dependencies": [{"byName": ["Shims", None]}]}]
+        plan.write_text(json.dumps(data))
+        built = self.run_app(plan, "sides")
         self.assertTrue(built["ok"], built)
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
@@ -378,6 +430,26 @@ public func word(_ n: Int) -> String {
 }
 """})
         built = self.run_app(plan, "others")
+        self.assertTrue(built["ok"], built)
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_a_swift_6_package_with_other_annotations(self):
+        """IssueReporting prints to `stderr`, AppAboutView uses `Material.regular` and Toast has a `CGAffineTransform` without SwiftUI."""
+        plan = self.package(**{"Sources/Words/Warn.swift": """@preconcurrency import Foundation
+import UIKit
+func warn(_ message: String) { fputs("\\(message)\\n", stderr) }
+let turned: CGAffineTransform = .identity.scaledBy(x: 2, y: 2)
+""", "Sources/Words/Words.swift": """import SwiftUI
+let glass: Material = .regular
+public func word(_ n: Int) -> String {
+    warn("said \\(n)")
+    return "Hello \\(n)".firstMatch(of: /Hello \\d/) != nil && turned.a == 2 ? "Hello \\(n)" : "wrong"
+}
+"""})
+        data = json.loads(plan.read_text())
+        data["packages"]["greetings"][1]["toolsVersion"] = {"_version": "6.0.0"}
+        plan.write_text(json.dumps(data))
+        built = self.run_app(plan, "six")
         self.assertTrue(built["ok"], built)
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
@@ -865,6 +937,95 @@ import Words
         builder = thirdparty.Builder(packages, {}, None, [], [])
         self.assertEqual(thirdparty.remarks(builder, ["Greetings"]), ["Code of packages that runs during the build: Plugin (greetings)"])
         self.assertEqual(thirdparty.remarks(builder, ["Wording"]), [])
+
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_the_c_libraries_of_the_system(self):
+        """ZIPFoundation and GRDB have a module map of their own for each, Gzip a target in C. The app imports Apple's modules."""
+        plan = self.package(**{"Sources/Words/Words.swift": """import CSmall
+import CSQL
+import CZlib
+import Foundation
+public func word(_ n: Int) -> String {
+    let given = Array("Hello \\(n)".utf8)
+    var (packed, size) = ([UInt8](repeating: 0, count: 99), uLong(99))
+    guard CZlib.compress(&packed, &size, given, uLong(given.count)) == Z_OK, crc32(0, given, 5) == small_sum() else { return "not packed" }
+    var (text, length) = ([UInt8](repeating: 0, count: 99), uLong(99))
+    guard uncompress(&text, &length, packed, size) == Z_OK else { return "not read" }
+    var base: OpaquePointer?
+    guard sqlite3_open(":memory:", &base) == SQLITE_OK, limit() == 7 else { return "not opened" }
+    defer { sqlite3_close(base) }
+    return String(decoding: text.prefix(Int(length)), as: UTF8.self)
+}
+""", "Sources/CSQL/module.modulemap": 'module CSQL [system] {\n    header "shim.h"\n    link "sqlite3"\n    export *\n}\n',
+                               "Sources/CSQL/shim.h": "#include <sqlite3.h>\nstatic inline int limit(void) { return SQLITE_FULL - 6; }\n",
+                               "Sources/CZLib/module.modulemap": 'module CZlib { header "shim.h" link "z" export * }\n',
+                               "Sources/CZLib/shim.h": "#import <zlib.h>\n",
+                               "Sources/CSmall/small.c": '#include "small.h"\n#include <zlib.h>\n'
+                                                         'unsigned long small_sum(void) { return crc32(0, (const unsigned char *)"Hello", 5); }\n',
+                               "Sources/CSmall/include/small.h": "unsigned long small_sum(void);\n",
+                               "Sources/CSmall/include/module.modulemap": 'module CSmall {\n    header "small.h"\n    link "z"\n}\n'})
+        data = json.loads(plan.read_text())
+        targets = data["packages"]["greetings"][1]["targets"]
+        targets[1]["dependencies"] = [{"byName": [name, None]} for name in ("CSQL", "CZLib", "CSmall")]
+        targets += [{"name": "CSQL", "type": "system"}, {"name": "CZLib", "type": "system"}, {"name": "CSmall", "type": "regular"}]
+        plan.write_text(json.dumps(data))
+        self.source.write_text("""import Greetings
+import SQLite3
+import SwiftUI
+import zlib
+
+@main struct Hello: App {
+    @State private var count = 0
+    var saved: Int32 {
+        var (base, query): (OpaquePointer?, OpaquePointer?)
+        sqlite3_open_v2(":memory:", &base, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
+        sqlite3_exec(base, "create table t (n integer); insert into t values (20), (22)", nil, nil, nil)
+        sqlite3_prepare_v2(base, "select sum(n) from t", -1, &query, nil)
+        defer { sqlite3_finalize(query); sqlite3_close(base) }
+        return sqlite3_step(query) == SQLITE_ROW ? sqlite3_column_int(query, 0) : -1
+    }
+    var body: some Scene {
+        WindowGroup {
+            Button(Greeting(count: count).text) { count += 1 }
+            Text("sum \\(saved)")
+            Text("check \\(adler32(1, Array("Wikipedia".utf8), 9))")
+        }
+    }
+}
+""")
+        built = self.run_app(plan, "system", steps=[["expect", "Hello 0"], ["tap", "Hello 0"], ["expect", "Hello 1"], ["expect", "sum 42"], ["expect", "check 300,286,872"]])
+        self.assertTrue(built["ok"], built)
+        (self.work / "greetings/Sources/CSQL/module.modulemap").write_text('module CSQL { header "shim.h" link "ssh2" export * }\n')
+        with self.assertRaisesRegex(ValueError, "package CSQL needs the system library ssh2"):
+            thirdparty.Packages(plan)
+
+    def test_a_library_that_a_package_takes_only_on_linux(self):
+        """ZIPFoundation 0.9.21 names zlib so, and its module map doesn't link it."""
+        plan = self.package(**{"Sources/CZLib/module.modulemap": 'module CZlib { header "shim.h" export * }\n', "Sources/CZLib/shim.h": "#include <zlib.h>\n"})
+        data = json.loads(plan.read_text())
+        targets = data["packages"]["greetings"][1]["targets"]
+        linux = {"platformNames": ["linux", "android"]}
+        targets[1]["dependencies"] = [{"target": ["CZLib", linux]}, {"product": ["Crypto", "swift-crypto", None, linux]}]
+        targets[1]["settings"] = [{"tool": "linker", "kind": {"linkedLibrary": {"_0": "z"}}, "condition": linux},
+                                  {"tool": "linker", "kind": {"linkedLibrary": {"_0": "zlib"}}, "condition": {"platformNames": ["windows"]}}]
+        targets.append({"name": "CZLib", "type": "system"})
+        plan.write_text(json.dumps(data))
+        packages = thirdparty.Packages(plan)
+        self.assertEqual([name for _, name in packages.order], ["CZLib", "Words", "Greetings"])
+        self.assertEqual(packages.linked(("greetings", "Words")), ["z"])
+
+    def test_what_foundation_offers_on_ios(self):
+        for given, wanted in (("import Foundation\n@Observable class A {}\n", "import Foundation; import Observation\n@Observable class A {}\n"),
+                              ("import Foundation\nimport SwiftUI\n@Observable class A {}\n", None), ("import Foundation\nclass A {}\n", None),
+                              ("public import Foundation\nclass A: ObservableObject {}\n",
+                               "public import Foundation; public import protocol Combine.ObservableObject; public import struct Combine.Published\nclass A: ObservableObject {}\n"),
+                              ("import Foundation\nimport protocol Combine.ObservableObject\nclass A: ObservableObject {}\n", None)):
+            self.source.write_text(given)
+            self.assertEqual(thirdparty.portable(self.source), wanted or given)
+
+    def test_a_file_that_may_be_nil(self):
+        self.source.write_text("if append {\n    fseeko(result, 0, SEEK_END)\n}\n")
+        self.assertEqual(thirdparty.portable(self.source), "if append, let result {\n    fseeko(result, 0, SEEK_END)\n}\n")
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
     def test_an_app_uses_a_package(self):

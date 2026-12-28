@@ -140,7 +140,7 @@ extension Gesture {
     public func exclusively<Other: Gesture>(before other: Other) -> ExclusiveGesture<Self, Other> { ExclusiveGesture(self, other) }
 }
 
-/// A finger may stay for 0.6 seconds but not for 1.5. The limit of one second between them is a guess.
+/// A finger may stay for 0.6 seconds but not for 1. The limit of 0.8 between them is a guess.
 public struct TapGesture: Gesture {
     public typealias Body = Never
     public var count: Int
@@ -150,7 +150,7 @@ public struct TapGesture: Gesture {
         _Recognizer(steps: [count == 1 ? "tap" : "taps"]) { [count] play, start in
             guard count > 0, play.pair == nil else { return _Moments() }
             let touches = play.touches.filter { $0.down >= start }.prefix(count)
-            guard touches.count == count, let end = touches.last?.up, touches.allSatisfy({ !$0.cancelled && $0.leaves(10, after: $0.down) == $0.up && $0.up - $0.down <= 1 }) else { return _Moments() }
+            guard touches.count == count, let end = touches.last?.up, touches.allSatisfy({ !$0.cancelled && $0.leaves(10, after: $0.down) == $0.up && $0.up - $0.down <= 0.8 }) else { return _Moments() }
             return _Moments(moments: [.init(time: end, kind: .ended, value: ())], success: (end, end))
         }
     }
@@ -216,10 +216,21 @@ public struct SimultaneousGesture<First: Gesture, Second: Gesture>: Gesture {
             let one = first.recognize(play, start), two = second.recognize(play, start)
             typealias Moment = _Moments<Value>.Moment
             var value = Value()
-            var steps: [(time: Double, actions: [() -> Void], take: () -> Void)] = []
-            for moment in one.moments { steps.append((moment.time, moment.actions, { value.first = moment.value ?? value.first })) }
-            for moment in two.moments { steps.append((moment.time, moment.actions, { value.second = moment.value ?? value.second })) }
-            let sorted = steps.enumerated().sorted { a, b in (a.element.time, a.offset) < (b.element.time, b.offset) }.map(\.element)
+            var steps: [(time: Double, kind: MomentKind, actions: [() -> Void], take: () -> Void)] = []
+            var others = two.moments
+            for moment in one.moments {
+                // What both do at once is one moment, and the second one's own actions run first, as recorded in PinchTurns.
+                let twin = others.firstIndex { $0.time == moment.time && $0.kind == moment.kind }.map { others.remove(at: $0) }
+                steps.append((moment.time, moment.kind, (twin?.actions ?? []) + moment.actions, {
+                    value.first = moment.value ?? value.first
+                    value.second = twin?.value ?? value.second
+                }))
+            }
+            for moment in others { steps.append((moment.time, moment.kind, moment.actions, { value.second = moment.value ?? value.second })) }
+            func place(_ step: (offset: Int, element: (time: Double, kind: MomentKind, actions: [() -> Void], take: () -> Void))) -> (Double, Int, Int) {
+                (step.element.time, step.element.kind == .changed ? 0 : 1, step.offset)
+            }
+            let sorted = steps.enumerated().sorted { place($0) < place($1) }.map(\.element)
             let ends = [one.success, two.success].compactMap { $0 }
             let isCancelled = (one.success == nil || one.moments.last?.kind == .cancelled) && (two.success == nil || two.moments.last?.kind == .cancelled)
             var all = _Moments<Value>()
@@ -417,6 +428,10 @@ final class TouchMark: PlaceMark {
         if step[0] == "spread" { return .some(spread(step, in: tree, on: root)) }
         let found = targets(step[1], in: tree)
         if step[0] == "tap", found.allSatisfy({ $0.node.marks.isEmpty }) { return nil }
+        #if VPHONE_EVENTUALLY
+        if step[0] == "drag", !found.contains(where: { $0.node.marks.contains { $0.touches?.contains("drag") == true } }),
+           let panned = root.panning?.drag(step, in: tree, on: root) { return .some(panned) }
+        #endif
         if step[0] == "drag", found.isEmpty, let turned = tree.lazy.compactMap({ $0.page(showing: step[1]) }).first?(step) { return .some(turned) }
         guard found.count == 1 else { return "Expected one view with a gesture named \(step[1].debugDescription), found \(found.count)" }
         let (play, failure) = play(step)
@@ -465,9 +480,12 @@ final class TouchMark: PlaceMark {
                 return TouchMark.Outcome(moments: [(touch.up, [tap])], success: (touch.up, touch.up))
             }))
         }
+        var selects: Bool?
         for (index, step) in target.node.steps.enumerated() {
             if index == control { press() }
-            guard case .place(let mark) = step, let mark = mark as? TouchMark else { continue }
+            guard case .place(let mark) = step else { continue }
+            if selects == nil { selects = (mark as? SelectMark)?.isOn }
+            guard let mark = mark as? TouchMark, selects != true || mark.touches != ["press"] || target.node.kind != "text" || target.node.isSymbol else { continue }
             if mark.coversInside { listeners = [] }
             if mark.isEnabled { listeners.append((mark.rank, mark.ready(play, target.name, in: root))) }
         }

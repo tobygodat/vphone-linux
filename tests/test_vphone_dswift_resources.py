@@ -376,6 +376,27 @@ class SwiftResources(Case):
         steps = [["expect", text] for text in ("Bonjour", "fallback", "aucun jour", "1 jour", "2 jours")]
         self.view(body, steps, files="res", extra=["--language", "fr"])
 
+    def test_an_app_may_list_its_languages_and_open_ones_folder(self):
+        words = {"Go": {"localizations": {"sv": {"stringUnit": {"state": "translated", "value": "Kör"}}}}, "Stay": {}}
+        (self.work / "res/fr.lproj").mkdir(parents=True)
+        (self.work / "res/fr.lproj/Old.strings").write_text('"Go" = "Aller";\n')
+        (self.work / "res/Localizable.xcstrings").write_text(json.dumps({"sourceLanguage": "en", "version": "1.0", "strings": words}))
+        helpers = """
+        func folder(_ code: String) -> Bundle { Bundle(path: Bundle.main.path(forResource: code, ofType: "lproj")!)! }
+        """
+        body = """
+        Text(verbatim: Bundle.main.localizations.sorted().joined(separator: " "))
+        Text(verbatim: "sv " + NSLocalizedString("Go", bundle: folder("sv"), comment: ""))
+        Text(verbatim: "en " + folder("en").localizedString(forKey: "Go", value: nil, table: nil))
+        Text(verbatim: "none " + folder("sv").localizedString(forKey: "Stay", value: "no text", table: nil))
+        Text(verbatim: "fr " + folder("fr").localizedString(forKey: "Go", value: nil, table: "Old"))
+        Text(verbatim: "app " + NSLocalizedString("Go", comment: ""))
+        Text("Go", bundle: folder("sv"))
+        """
+        for language, own in (("en", "Go"), ("sv", "Kör")):
+            steps = [["expect", text] for text in ("en fr sv", "sv Kör", "en Go", "none no text", "fr Aller", f"app {own}", "Kör")]
+            self.view(body, steps, files="res", extra=["--language", language], helpers=helpers)
+
     def test_requests_fail_promptly_offline(self):
         helpers = """
         import Foundation
@@ -540,6 +561,13 @@ class ProjectFiles(Case):
         (self.root / APP / "birds.json").rename(self.root / APP / "vphone-assets.json")
         with self.assertRaisesRegex(ValueError, "Rename the resource"):
             self.compile()
+
+    def test_only_apps_that_ask_get_language_folders(self):
+        code = self.work / "Code.swift"
+        for text, folders in (("Text(a.localizedName)", []), ("Bundle.main.localizations", ["en.lproj", "es.lproj"]),
+                              ('path(forResource: code, ofType: "lproj")', ["en.lproj", "es.lproj"])):
+            code.write_text(text)
+            self.assertEqual(sorted(path.name for path in (self.compile(sources=[code])[1] / "bundle").glob("*.lproj")), folders)
 
     def test_malformed_strings_name_the_file_and_line(self):
         file = self.root / APP / "en.lproj/Legacy.strings"

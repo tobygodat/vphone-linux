@@ -466,7 +466,7 @@ extension Outline {
         if inset != 0 { box = box.insetBy(dx: inset, dy: inset) }
         var path: Path
         switch kind {
-        case .rectangle: path = Path(box)
+        case .rectangle, .container: path = Path(box)
         case .circle, .ellipse: path = Path(ellipseIn: box)
         case .capsule: path = Path(roundedRect: box, cornerRadius: min(box.width, box.height) / 2)
         case .rounded:

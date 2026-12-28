@@ -91,6 +91,38 @@ struct Jobs: View {
         seen = [line for index, line in enumerate(log) if index == 0 or line != log[index - 1]]
         self.assertEqual(seen, ['[] 0 0', '["t0"] 1 1', '["t1", "t0"] 2 2', '["t0", "t1"] 2 2', '["renamed", "t1"] 2 2', '["t1"] 1 1', '["renamed", "t1"] 2 2'])
 
+    def test_a_model_that_is_not_final(self):
+        """Apple's SwiftData prints the same line."""
+        log = self.run_view("""import SwiftData
+import SwiftUI
+@Model class Plant {
+    #Unique<Plant>([\\.name])
+    var name: String
+    var height = 1
+    init(name: String) { self.name = name }
+}
+@Model class Pot {
+    var plant: Plant?
+    init() {}
+}
+struct Root: View { var body: some View { Plants().modelContainer(for: [Plant.self, Pot.self], inMemory: true) } }
+struct Plants: View {
+    @Environment(\\.modelContext) private var context
+    var body: some View {
+        Button("Insert") {
+            let pot = Pot()
+            context.insert(pot)
+            pot.plant = Plant(name: "ivy")
+            pot.plant?.height += 1
+            for _ in 0..<2 { context.insert(Plant(name: "fern")) }
+            try? context.save()
+            print((try? context.fetch(FetchDescriptor<Plant>(sortBy: [SortDescriptor(\\.name)])))?.map { "\\($0.name) \\($0.height)" } ?? [])
+        }
+    }
+}
+""", "Root", [["tap", "Insert"], ["expect", "Insert"]])
+        self.assertEqual(log, ['["fern 1", "ivy 2"]'])
+
     def test_the_main_context_saves_by_itself(self):
         log = self.run_view("""import SwiftData
 import SwiftUI

@@ -11,6 +11,7 @@ public final class CGImage: @unchecked Sendable {
     public var alphaInfo: CGImageAlphaInfo { data.first == 0xff ? .noneSkipLast : .premultipliedLast }
     public var bitsPerPixel: Int { 32 }
     public var bytesPerRow: Int { width * 4 }
+    public var colorSpace: CGColorSpace? { CGColorSpaceCreateDeviceRGB() }
 }
 
 public enum CGBlendMode: Int32, Sendable {

@@ -201,6 +201,7 @@ extension Toucher {
         #if VPHONE_EVENTUALLY
         if phase == "end", active.scrolls == true {
             let touch = active.play.touches[0], before = touch.place(at: now - 0.1), after = touch.place(at: now), time = min(0.1, max(0.001, now))
+            root.panning?.lift(at: y, on: root)
             root.panning?.end(speed: ((before.x - after.x) / time, (before.y - after.y) / time), on: root)
         }
         #endif

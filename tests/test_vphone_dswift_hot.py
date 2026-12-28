@@ -1279,6 +1279,12 @@ struct Ask: View {
             self.assertIn(b"libvphone.so", (folder / "app").read_bytes())
             self.assertLess((folder / "app").stat().st_size, 1_000_000)
 
+    def test_saved_answers_reach_an_app_that_shares_the_library(self):
+        ferries = ROOT / "swift-host/examples/Ferries"
+        process, _ = self.start([ferries / "Ferries.swift"], "--hot", "--responses", ferries / "responses.json")
+        self.assertIn("2 sailings", json.dumps(self.send(process, "tap", "North")))
+        self.finish(process)
+
     def test_nothing_is_left_behind(self):
         process, _ = self.start(self.write(), "--hot")
         children = Path(f"/proc/{process.pid}/task/{process.pid}/children").read_text().split()

@@ -157,6 +157,23 @@ public struct ContentTransition: Hashable, Sendable {
     public static func numericText(value: Double) -> Self { Self(name: "numeric", roll: value.isFinite ? "\(value)" : "\"up\"") }
 }
 
+struct MovingModifier<Base: ViewModifier>: ViewModifier {
+    let base: Base
+    let change: (inout Transaction) -> Void
+    func body(content: Content) -> Group { _apply(to: content.group) }
+    func _apply(to content: Group) -> Group {
+        #if VPHONE_EVENTUALLY
+        if let motion = Motion.current { return motion.scope(base, on: content, change) }
+        #endif
+        return base._apply(to: content)
+    }
+}
+
+extension ViewModifier {
+    public func animation(_ animation: Animation?) -> some ViewModifier { transaction { if !$0.disablesAnimations { $0.animation = animation } } }
+    public func transaction(_ transform: @escaping (inout Transaction) -> Void) -> some ViewModifier { MovingModifier(base: self, change: transform) }
+}
+
 extension View {
     #if VPHONE_EVENTUALLY
     /// The animations of `change` apply to this view and what is in it.

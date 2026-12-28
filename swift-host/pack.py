@@ -47,7 +47,7 @@ README = """Private Swift checks for {machine} Linux, not iOS or an IPA.
 Only run trusted bundles. This is native code, not a sandbox. Checks, compiled
 strings and results may contain private data. Hashes are not signatures.
 
-Requires Python 3.10+, glibc {glibc}+, libstdc++6 and libgcc-s1{curl}.
+Requires Python 3.10+, glibc {glibc}+, libstdc++6 and libgcc-s1{more}.
 See manifest.json for the exact ELF dependencies, symbol versions and hashes.
 The executable includes the Swift runtime and Foundation. See notices/.
 
@@ -94,11 +94,15 @@ def symbols(args):
     return icons.subset(texts)
 
 
+# What an app may need from the other computer, by the names that Ubuntu and Debian give it.
+INSTALLED = {"libcurl.so.4": "libcurl4", "libsqlite3.so.0": "libsqlite3-0"}
+
+
 def fingerprint(args):
     host = ("Batch.c", "LivePool.c", *(path.name for path in sorted(HERE.glob("*.swift"))), "preview_macro.py", "run", "pack.py",
             "support.py", "icons.py", "icons/icons.json", *(f"Combine/{path.name}" for path in sorted((HERE / "Combine").glob("*.swift"))),
             *(f"support/{path.name}" for path in sorted((HERE / "support").iterdir()) if path.is_file()),
-            *(str(path.relative_to(HERE)) for path in sorted((HERE / "frameworks").rglob("*.swift"))),
+            *(str(path.relative_to(HERE)) for path in sorted((HERE / "frameworks").rglob("*.*")) if path.suffix in (".swift", ".c", ".h", ".modulemap")),
             *(f"web/modules/{name}/{name}.swift" for name in ("CoreBluetooth", "CoreLocationUI", "MessageUI", "MultipeerConnectivity")),
             *(f"{name}/{path.name}" for name in ("CoreData", "CoreData/ModelGen", "CoreGraphics", "UIKit") for path in sorted((HERE / name).glob("*.swift"))))
     resources = {}
@@ -116,7 +120,7 @@ def requirements(app):
     elf = subprocess.check_output(["readelf", "-WdV", app], text=True, env=dict(os.environ, LC_ALL="C"))
     libraries = sorted(re.findall(r"\(NEEDED\).*?\[(.+?)\]", elf))
     allowed = {"libc.so.6", "libm.so.6", "libstdc++.so.6", "libgcc_s.so.1", "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1"}
-    if extra := set(libraries) - allowed - {"libcurl.so.4"}:
+    if extra := set(libraries) - allowed - set(INSTALLED):
         raise ValueError(f"Unbundled dependencies: {', '.join(sorted(extra))}")
     if "(RUNPATH)" in elf or "(RPATH)" in elf:
         raise ValueError("Unexpected library search path in executable")
@@ -153,7 +157,7 @@ def write_bundle(app, args, inputs):
             "README.txt": README.format(
                 machine=machine,
                 glibc=manifest["minimum_versions"]["GLIBC"],
-                curl=", plus libcurl4" if "libcurl.so.4" in manifest["libraries"] else "",
+                more="".join(f", plus {name}" for file, name in INSTALLED.items() if file in manifest["libraries"]),
             ).encode(),
             "app": binary,
             "checks.json": args.checks,

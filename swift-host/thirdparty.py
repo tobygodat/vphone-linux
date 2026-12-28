@@ -18,9 +18,9 @@ import source  # noqa: E402
 from adapted import ADAPTED, phone  # noqa: E402
 from fetch import Unusable as Unfetched  # noqa: E402
 from fetch import Record, first, named, normal, numbers, resolve, span  # noqa: E402
-from packages import Builder, Unusable, bundle_accessor, module  # noqa: E402
+from packages import Builder, Unusable, applies, bundle_accessor, module  # noqa: E402
 from resources import compile_resources, entries_of, folder, watched, write_json  # noqa: E402
-from support import APPLE, BUILT_ON, NEEDS, SOURCES, Support, managed_names, rewrite  # noqa: E402
+from support import APPLE, BUILT_ON, LIBRARIES, NEEDS, SOURCES, Support, managed_names, rewrite, shown, visible  # noqa: E402
 
 # The oldest release that compiles on Linux without changes.
 LINUX = {"alamofire": ("5.4.4", "d120af1e8638c7da36c8481fd61a66c0c08dc4fc")}
@@ -37,10 +37,9 @@ WATCHES = re.compile(r"\boverride\s+(?:public\s+)?func\s+observeValue\(")
 
 GENERIC = re.compile(r"\b(ForEach)<|^[ \t]*(?:public )?extension (NavigationLink|NavigationStack)\b", re.M)
 
-# Apple's compiler has checked a package for data races, and against the host's types the check can find what isn't one. This is Swift 6 without it.
-AS_SWIFT_6 = ["5", *(flag for name in ("ConciseMagicFile", "ForwardTrailingClosures", "ImplicitOpenExistentials", "BareSlashRegexLiterals",
-                                       "DisableOutwardActorInference", "InferSendableFromCaptures", "IsolatedDefaultValues",
-                                       "GlobalActorIsolatedTypesUsability") for flag in ("-enable-upcoming-feature", name))]
+SWIFT_6 = ("BareSlashRegexLiterals", "ConciseMagicFile", "DisableOutwardActorInference", "ImplicitOpenExistentials", "InferSendableFromCaptures",
+           "GlobalActorIsolatedTypesUsability", "IsolatedDefaultValues")
+LINK = re.compile(r'\blink\s+"([^"]+)"')  # In a module map.
 
 # Names that Linux declares with another type. Without Core Foundation, a CFString can only be an NSString.
 RETYPED = [
@@ -49,6 +48,8 @@ RETYPED = [
     (re.compile(r"\bNSMutableString\(\)"), "NSMutableString(capacity: 0)"),
     (re.compile(r"\bFoundation\.(?=URLSession|URLRequest\b|HTTPURLResponse\b)"), "FoundationNetworking."),
     (re.compile(r"\bUnmanaged\.passRetained\((\w+) as CFString\)"), r"Unmanaged.passRetained(NSString(string: \1))"),
+    # Newer headers of glibc take no FILE that may be nil.
+    (re.compile(r"\bif append \{(\s+)fseeko\(result, 0, SEEK_END\)"), r"if append, let result {\1fseeko(result, 0, SEEK_END)"),
     # The host's Security has the keychain only. Packages that ask for it want certificates too, and have a way without.
     (re.compile(r"\bcanImport\(Security\)"), "false"),
     # A file opened only for hearing of its changes. Linux has no such way to open one.
@@ -57,11 +58,33 @@ RETYPED = [
     (re.compile(r"(?=@preconcurrency import Foundation\b(?s:.*)\bstd(?:err|out)\b)"), "@preconcurrency import SwiftGlibc; "),
 ]
 
+# What a target needs for the resources in its bundle.
+KINDS = {**dict.fromkeys((".xcassets", ".png", ".jpg", ".jpeg"), "VPhoneAssets"), **dict.fromkeys((".strings", ".stringsdict", ".xcstrings"), "VPhoneStrings")}
+
+
+def on_linux(condition, traits=frozenset()):
+    return applies(condition, traits) or isinstance(condition, dict) and "linux" in (condition.get("platformNames") or ()) and applies({**condition, "platformNames": []}, traits)
+
+
+def unlinked(text):
+    """A module map without the libraries that the host gives to the linker itself."""
+    return LINK.sub(lambda match: "" if match[1] in LIBRARIES else match[0], text)
+
+
+# What Apple's Foundation offers besides its own names, with the modules that a file may import for it instead.
+OFFERED = [(re.compile(r"\b(?:Observable|withObservationTracking|ObservationRegistrar)\b"), re.compile(r"^\s*(?:@\w+\s+)*import\s+(?:SwiftUI|Observation)\b", re.M), ("Observation",)),
+           (re.compile(r"\b(?:ObservableObject|Published)\b"), re.compile(r"^\s*(?:@\w+\s+)*import\s+(?:\w+\s+)?(?:SwiftUI|Combine)\b", re.M),
+            ("protocol Combine.ObservableObject", "struct Combine.Published"))]
+FOUNDATION = re.compile(r"^([ \t]*(?:(?:@\w+|public|package|internal)[ \t]+)*import[ \t]+)(?:Foundation|UIKit|SwiftData)\b(?!\.)", re.M)
+
 
 def portable(path):
     """The text of a package's file as Linux can compile it. No edit moves a line."""
     given = path.read_text(encoding="utf-8", errors="replace")
     text = rewrite(given)
+    for names, there, modules in OFFERED:
+        if names.search(given) and not there.search(given):
+            text = FOUNDATION.sub(lambda found: found[0] + "".join(f"; {found[1].strip()} {name}" for name in modules), text)
     for pattern, new in RETYPED:
         text = pattern.sub(new, text)
     text = ENVIRONMENT.sub(lambda block: re.sub(r"(?<![.\w`])init(?=[<(])", "convenience init", block[0]), text)
@@ -256,11 +279,41 @@ class Packages(Builder):
             if names := generic(path.read_text(encoding="utf-8", errors="replace") for path in files if path.suffix == ".swift"):
                 self.support.generic |= names
                 self.support.add(["VPhoneGenericViews"])
+        self.support.add(LIBRARIES[name][0] for key in self.order for name in self.linked(key) if name in LIBRARIES)
         self.language = language or "en"
         self.resources = {key: found for key in self.order if self.sources[key][0].suffix == ".swift" and (found := self.resources_of(key))}
-        self.support.add(name for found in self.resources.values() for path, _ in found
-                         if (name := {".xcassets": "VPhoneAssets", ".png": "VPhoneAssets", ".jpg": "VPhoneAssets", ".jpeg": "VPhoneAssets",
-                                      ".strings": "VPhoneStrings", ".stringsdict": "VPhoneStrings", ".xcstrings": "VPhoneStrings"}.get(path.suffix.lower())))
+        self.kinds = {key: {KINDS[path.suffix.lower()] for path, _ in found if path.suffix.lower() in KINDS} for key, found in self.resources.items()}
+        self.support.add(name for names in self.kinds.values() for name in sorted(names))
+        self.for_linux = {key for key in self.order if self.knows_linux(key)}
+
+    def knows_linux(self, key):
+        """Whether a target takes the side for Linux in its conditions. One that never mentions it is for a phone, unless it shows no views and
+        its C code has a side for Apple, because C always takes the one for Linux."""
+        if self.sources[key][0].suffix in (".c", ".m"):
+            return True
+        if self.adaptation(key):
+            return False
+        text = b"\n".join(path.read_bytes() for path in self.sources[key])
+        if re.search(rb"\b(Linux|Glibc|Musl)\b", text):
+            return True
+        return not re.search(rb"\bimport\s+(SwiftUI|UIKit)\b", text) and any(other[0] == key[0] and self.sources[other][0].suffix == ".c" and any(b"__APPLE__" in path.read_bytes() for path in self.root(other).rglob("*.h"))
+                   for other in self.dependencies(key) if other in self.sources)
+
+    def settings(self, target, tool, traits=frozenset()):
+        names = "linux" if any(self.targets[key] is target for key in self.for_linux) else "ios"
+        for item in target.get("settings", []):
+            condition = item.get("condition") or {}
+            if item["tool"] in tool and (not condition.get("platformNames") or names in condition["platformNames"]) and applies({**condition, "platformNames": []}, traits):
+                kind, value = next(iter(item["kind"].items()))
+                yield kind, value.get("_0") if isinstance(value, dict) else value
+
+    def flags_of(self, key, files):
+        names = visible("\n".join(text for _, text in files))
+        names += [name for name in self.kinds.get(key, ()) if name not in names]
+        # The app gets only one of these two, which hold the same titles.
+        if "VPhoneNumbers" in names and "VPhoneStrings" in self.support.modules:
+            names[names.index("VPhoneNumbers")] = "VPhoneStrings"
+        return shown(sorted(set(names)))
 
     def visit(self, key):
         if key in self.order:
@@ -326,7 +379,33 @@ class Packages(Builder):
                 left += self.dependencies(one) if one in self.sources else []
         return [option for macro, plugin in self.plugins.items() if macro in found for option in plugin]
 
+    def dependencies(self, key):
+        """Those for iOS, and the C libraries of the system that a package takes only on Linux."""
+        yield from super().dependencies(key)
+        traits = self.traits[self.packages[key[0]][1]["name"]]
+        for item in self.targets[key].get("dependencies", []):
+            kind, value = next(iter(item.items()))
+            needed, condition = (key[0], value[0]), value[-1]
+            if kind != "product" and not applies(condition, traits) and on_linux(condition, traits) and self.targets.get(needed, {}).get("type") == "system":
+                yield needed
+
+    def linked(self, key):
+        """The C libraries of the system that a target links, by the names that the linker has for them."""
+        if self.targets[key]["type"] == "system":
+            return LINK.findall(self.sources[key][0].read_text(encoding="utf-8", errors="replace"))
+        named = self.root(key) / (self.targets[key].get("publicHeadersPath") or "include") / "module.modulemap"
+        found = LINK.findall(named.read_text(encoding="utf-8", errors="replace")) if named.is_file() else []
+        return found + [item["kind"]["linkedLibrary"]["_0"] for item in self.targets[key].get("settings", [])
+                        if "linkedLibrary" in item["kind"] and on_linux(item.get("condition"))]
+
     def swift(self, key):
+        if self.targets[key]["type"] == "system":
+            place = self.root(key) / "module.modulemap"
+            if not place.is_file():
+                raise ValueError(f"package {key[1]} has no module.modulemap")
+            if other := next((name for name in LINK.findall(place.read_text(encoding="utf-8", errors="replace")) if name not in LIBRARIES), None):
+                raise ValueError(f"package {key[1]} needs the system library {other}, which the host doesn't have")
+            return [place]
         change = self.adaptation(key)
         files = [path for path in self.files(self.root(key), self.targets[key]) if (not change or change.keeps(path)) and path.suffix in (".swift", ".c", ".cc", ".cpp", ".m", ".mm", ".S")]
         if files and (all(path.suffix == ".c" for path in files) or all(path.suffix == ".m" for path in files)):
@@ -412,6 +491,8 @@ class Packages(Builder):
     def changed(self, key):
         """Each file of a package with the text that is compiled, and the files this host adds."""
         name, change = self.packages[key[0]][1]["name"], self.adaptation(key)
+        if self.targets[key]["type"] == "system":
+            return [(path, path.read_text(encoding="latin-1")) for path in sorted(self.root(key).rglob("*")) if path.is_file()]
         if self.sources[key][0].suffix in (".c", ".m"):
             root = self.root(key)
             return [(path, path.read_text(encoding="latin-1")) for path in sorted({*self.sources[key], *root.rglob("*.h"), *root.rglob("*.inc"), *root.rglob("module.modulemap")})]
@@ -424,7 +505,7 @@ class Packages(Builder):
         elif any("NavigationStackController" in text for _, text in found):  # It adds to what one of those would have.
             found = [(path, re.sub(r"canImport\(UIKit\)", "false", text) if re.search(r"\b(?:NavigationStack|UIAlert)Controller\b", text) else text)
                      for path, text in found]
-        if not change and not any(re.search(rb"\b(Linux|Glibc|Musl)\b", path.read_bytes()) for path in self.sources[key]):
+        if not change and key not in self.for_linux:
             found = [(path, phone(text)) for path, text in found]  # It has no side for Linux, so what it offers is for a phone.
         for type in generic(text for _, text in found):
             found = [(path, re.sub(rf"(?<![\w.`'\"]){type}\b", "_" + type, text)) for path, text in found]
@@ -446,7 +527,7 @@ class Packages(Builder):
     def identity(self):
         found = [(*key, str(path), hashlib.sha256(text.encode()).hexdigest()) for key in self.sources for path, text in self.changed(key)]
         if self.resources:
-            found.append(self.language)
+            found += [self.language, hashlib.sha256((HERE / "resources.py").read_bytes()).hexdigest()]
         found += [(*part, str(path), hashlib.sha256(path.read_bytes()).hexdigest())
                   for key, helpers in self.macros.items() for part in (*helpers, key) for path in self.macro_sources(part)]
         for key, entries in self.resources.items():
@@ -461,21 +542,37 @@ class Packages(Builder):
         for key in self.sources:
             files = self.changed(key)
             name, manifest = module(key[1]), self.packages[key[0]][1]
+            if self.targets[key]["type"] == "system":
+                found.append(self.place_system(once, key, files, cache, tmp))
+                continue
             if self.sources[key][0].suffix in (".c", ".m"):
-                found.append(self.build_c(run, once, clang, key, files, [folder for folder in found if (folder / "module.modulemap").exists()], cache, tmp))
+                found.append(self.build_c(run, once, clang, key, files, [folder for folder in (*shared, *found) if (folder / "module.modulemap").exists()], cache, tmp))
                 continue
             includes = [option for folder in (library / "include", *shared, *found) for option in ("-I", folder)]
             language = self.options(self.targets[key], manifest)
-            if language[1] == "6" and not manifest.get("own"):
-                language[1:2] = AS_SWIFT_6
             if manifest.get("own"):
                 language = language[:2] + (["-default-isolation", "MainActor"] if manifest["isolation"] == "MainActor" else [])
             options = [*flags, *self.macros_for(key), *language, "-Osize", "-wmo", "-num-threads", "2", "-suppress-warnings",
-                       "-package-name", module(manifest["name"]), "-module-name", name, *self.support.flags, *includes]
+                       "-package-name", module(manifest["name"]), "-module-name", name, *self.flags_of(key, files), *includes]
             contents = [(path.name, hashlib.sha256(text.encode()).hexdigest()) for path, text in files]
             digest = hashlib.sha256(json.dumps([[str(option) for option in options], contents]).encode()).hexdigest()
             found.append(once(cache / f"package-{digest}", lambda: self.compile_package(run, key, options, files, tmp / f"package-{name}")))
         return found
+
+    def place_system(self, once, key, files, cache, tmp):
+        """The headers and the module map of a target that stands for a C library of the system. The library itself comes from the host."""
+        root = self.root(key)
+        files = [(path, unlinked(text) if path == root / "module.modulemap" else text) for path, text in files]
+        digest = hashlib.sha256(json.dumps([key[1], [(str(path.relative_to(root)), text) for path, text in files]]).encode()).hexdigest()
+
+        def place():
+            work = tmp / f"package-{module(key[1])}"
+            for path, text in files:
+                (work / path.relative_to(root)).parent.mkdir(parents=True, exist_ok=True)
+                (work / path.relative_to(root)).write_text(text, encoding="latin-1")
+            return work
+
+        return once(cache / f"package-{digest}", place)
 
     def build_c(self, run, once, clang, key, files, others, cache, tmp):
         """Compile a C target. Its public headers go beside the library, so that one folder is all that Swift needs."""
@@ -492,7 +589,9 @@ class Packages(Builder):
             if not headers.is_dir():
                 raise ValueError(f"package {key[1]} has no public headers")
             shutil.copytree(headers, work)
-            if not (work / "module.modulemap").exists():
+            if (work / "module.modulemap").exists():
+                (work / "module.modulemap").write_text(unlinked((work / "module.modulemap").read_text()))
+            else:
                 umbrella = f'umbrella header "{name}.h"' if (work / f"{name}.h").exists() else 'umbrella "."'
                 (work / "module.modulemap").write_text(f"module {name} {{\n    {umbrella}\n    export *\n}}\n")
             objects = []
@@ -519,9 +618,21 @@ class Packages(Builder):
         for number, (path, text) in enumerate(files):  # Files in different folders may share a name.
             copies.append(work / "objects" / f"{number}-{path.name}")
             copies[-1].write_text(text, encoding="utf-8")
-        try:
+
+        def compile(options):
             run([*options, "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *copies,
                  "-working-directory", work / "objects"])
+
+        try:
+            try:
+                compile(options)
+            except ValueError:
+                place = options.index("-swift-version") + 1
+                if options[place] != "6":
+                    raise
+                # It compiles for Apple as Swift 6, whose concurrency errors depend on how a framework is annotated. The host's are not
+                # annotated in every place, so take these as Swift 5 does, and keep what else Swift 6 reads in another way.
+                compile([*options[:place], "5", *options[place + 1:], *(flag for name in SWIFT_6 for flag in ("-enable-upcoming-feature", name))])
         except ValueError as error:
             raise failed(f"package {key[1]}", r"/\d+-([^/\s]+\.swift:\d+)", error) from error
         run([shutil.which("ar") or shutil.which("llvm-ar"), "rcs", work / f"lib{name}.a", *sorted((work / "objects").glob("*.o"))])

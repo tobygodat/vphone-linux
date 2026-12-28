@@ -8,11 +8,11 @@ public struct Material: Sendable {
         self.name = name
         color = Color(light: Color(white: 0.97, opacity: opacity), dark: Color(white: 0.15, opacity: opacity))
     }
-    public static let ultraThinMaterial = Material("ultraThin", opacity: 0.6)
-    public static let thinMaterial = Material("thin", opacity: 0.7)
-    public static let regularMaterial = Material("regular", opacity: 0.8)
-    public static let thickMaterial = Material("thick", opacity: 0.9)
-    public static let ultraThickMaterial = Material("thick", opacity: 0.95)
+    public static let ultraThin = Material("ultraThin", opacity: 0.6)
+    public static let thin = Material("thin", opacity: 0.7)
+    public static let regular = Material("regular", opacity: 0.8)
+    public static let thick = Material("thick", opacity: 0.9)
+    public static let ultraThick = Material("thick", opacity: 0.95)
     public static let bar = Material("bar", opacity: 0.9)
 }
 
@@ -21,11 +21,11 @@ extension Material: ShapeStyle {
 }
 
 extension ShapeStyle where Self == Material {
-    @_alwaysEmitIntoClient public static var ultraThinMaterial: Material { .ultraThinMaterial }
-    @_alwaysEmitIntoClient public static var thinMaterial: Material { .thinMaterial }
-    @_alwaysEmitIntoClient public static var regularMaterial: Material { .regularMaterial }
-    @_alwaysEmitIntoClient public static var thickMaterial: Material { .thickMaterial }
-    @_alwaysEmitIntoClient public static var ultraThickMaterial: Material { .ultraThickMaterial }
+    @_alwaysEmitIntoClient public static var ultraThinMaterial: Material { .ultraThin }
+    @_alwaysEmitIntoClient public static var thinMaterial: Material { .thin }
+    @_alwaysEmitIntoClient public static var regularMaterial: Material { .regular }
+    @_alwaysEmitIntoClient public static var thickMaterial: Material { .thick }
+    @_alwaysEmitIntoClient public static var ultraThickMaterial: Material { .ultraThick }
     @_alwaysEmitIntoClient public static var bar: Material { .bar }
 }
 
@@ -57,7 +57,7 @@ public struct FillShapeStyle: ShapeStyle {
     public var _paint: _Paint { .color(Color(hex: hex)) }
 }
 
-/// The style of the place it is used in, with a shadow: the background's in `.background`, and the foreground's elsewhere.
+/// The foreground's style with a shadow, also in `.background`, as in Apple's recording LevelPixels.
 public struct ShadowShapeStyle: ShapeStyle {
     let shadow: ShadowStyle
     public var _paint: _Paint { ForegroundStyle().shadow(shadow)._paint }
@@ -116,8 +116,6 @@ extension View {
         background(alignment: .center) { style.filling(edges) }
     }
     public func background(ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View { background(BackgroundStyle(), ignoresSafeAreaEdges: edges) }
-    public func background(_ style: ShadowShapeStyle) -> some View { background(BackgroundStyle().shadow(style.shadow)) }
-    public func background(_ style: ShadowShapeStyle, in shape: some Shape) -> some View { background(BackgroundStyle().shadow(style.shadow), in: shape) }
 }
 
 extension View {

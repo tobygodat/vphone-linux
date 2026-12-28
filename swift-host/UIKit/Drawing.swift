@@ -143,6 +143,17 @@ extension UIBezierPath {
 }
 
 extension UIImage {
+    /// A copy whose longer side is as long as the longer side asked for, whichever that is. Nil for an empty size.
+    public func preparingThumbnail(of size: CGSize) -> UIImage? {
+        let full = self.size, longest = max(full.width, full.height)
+        guard size.width > 0, size.height > 0, longest > 0 else { return nil }
+        let factor = max(size.width, size.height) / longest
+        let size = CGSize(width: full.width * factor, height: full.height * factor)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in draw(in: CGRect(origin: .zero, size: size)) }
+    }
+
     public func draw(in rect: CGRect) { draw(in: rect, blendMode: nil, alpha: 1) }
     public func draw(in rect: CGRect, blendMode: CGBlendMode, alpha: CGFloat) { draw(in: rect, blendMode: Optional(blendMode), alpha: alpha) }
     public func draw(at point: CGPoint) { draw(in: CGRect(origin: point, size: size)) }

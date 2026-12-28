@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -17,7 +18,7 @@ NEEDS = {
     "VPhoneMeasurements": re.compile(r"\bMeasurement(?:Formatter)?\b"),
     "VPhoneFiles": re.compile(r"\bNSFile(?:Coordinator|Presenter|AccessIntent)\b|\bkCFBundle(?:Name|Identifier|Version|Executable)Key\b"),
     "VPhoneNames": re.compile(r"\bCF(?:AbsoluteTime\w*|TimeInterval)\b|\bCACurrentMediaTime\b|\bstartAccessingSecurityScopedResource\b|\bcontainerURL\(|\bListFormatter\b|\.appendFormat\(|\.atomicWrite\b|\.is(?:iOSAppOnMac|MacCatalystApp)\b"
-                              r"|\.value\(\s*forKey\s*:|\.setValue\("),
+                              r"|\.value\(\s*forKey\s*:|\bsetValue\(|\bmach_task_basic_info\b"),
     "VPhoneRareViews": re.compile(r"\bPreview(?:Trait|Modifier)\b|\bCustomizableToolbarContent\b|\bAccessibilityRotorContent\b|\bTable(?:Column|Row)Content\b"),
     "VPhoneSplitViewController": re.compile(r"\bUISplitViewController\b"),
     "VPhoneKeyPaths": re.compile(r"\b_KeyPathObserver\b"),
@@ -25,6 +26,7 @@ NEEDS = {
     "VPhoneFileEvents": re.compile(r"\bmakeFileSystemObjectSource\b"),
     "VPhoneClockNames": re.compile(r"\b(?:[NU]SEC_PER_M?U?SEC|MSEC_PER_SEC)\b"),
     "VPhoneXML": re.compile(r"\bXMLParser\w*\b"),
+    "VPhoneMemoryPressure": re.compile(r"\b(?:makeMemoryPressureSource|DispatchSourceMemoryPressure)\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
@@ -36,7 +38,7 @@ NEEDS = {
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b|\bCG(?:Context|Image|Gradient|ColorSpace|BitmapInfo)\w*\b"),
     "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|\bImageRenderer\b|#(?:color|image)Literal\b|#selector\b|\b[cC][gG]Color\b|\bColor\(\s*\."),
-    "ImageIO": re.compile(r"\bimport\s+(?:\w+\s+)?ImageIO\b"),
+    "ImageIO": re.compile(r"\bimport\s+(?:\w+\s+)?ImageIO\b|\bCGImageSourceCreate\w+"),
     "VPhoneAsyncImage": re.compile(r"\bAsyncImage(?:Phase)?\b"),
     "SystemConfiguration": re.compile(r"\bimport\s+(?:\w+\s+)?SystemConfiguration\b"),
     "SafariServices": re.compile(r"\bimport\s+(?:\w+\s+)?SafariServices\b"),
@@ -57,7 +59,7 @@ NEEDS = {
     "AVKit": re.compile(r"\bimport\s+(?:\w+\s+)?AVKit\b"),
     "Speech": re.compile(r"\bimport\s+(?:\w+\s+)?Speech\b"),
     "WebKit": re.compile(r"\bimport\s+(?:\w+\s+)?WebKit\b"),
-    "UserNotifications": re.compile(r"\bimport\s+(?:\w+\s+)?UserNotifications\b"),
+    "UserNotifications": re.compile(r"\bimport\s+(?:\w+\s+)?UserNotifications\b|\bUN(?:UserNotificationCenter|MutableNotificationContent)\b"),
     "LocalAuthentication": re.compile(r"\bimport\s+(?:\w+\s+)?LocalAuthentication\b"),
     "HealthKit": re.compile(r"\bimport\s+(?:\w+\s+)?HealthKit\b"),
     "UniformTypeIdentifiers": re.compile(r"\bimport\s+(?:\w+\s+)?UniformTypeIdentifiers\b"),
@@ -88,7 +90,14 @@ NEEDS = {
     "MessageUI": re.compile(r"\bimport\s+(?:\w+\s+)?MessageUI\b"),
     "MultipeerConnectivity": re.compile(r"\bimport\s+(?:\w+\s+)?MultipeerConnectivity\b"),
     "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
+    "zlib": re.compile(r"\bimport\s+(?:\w+\s+)?zlib\b"),
+    "CommonCrypto": re.compile(r"\bimport\s+(?:\w+\s+)?CommonCrypto\b"),
+    "SQLite3": re.compile(r"\bimport\s+(?:\w+\s+)?SQLite3\b"),
 }
+# C libraries of the system: what a module map calls them, their module, the files to link in the order of choice, and their package.
+LIBRARIES = {"z": ("zlib", ("libz.a", "libz.so", "libz.so.1"), "zlib1g-dev"),
+             "sqlite3": ("SQLite3", ("libsqlite3.so", "libsqlite3.so.0"), "libsqlite3-0")}
+C_MODULES = {name: rest for name, *rest in LIBRARIES.values()}
 PICTURES = ("VPhoneRemoteImages", "UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")
 # What a module needs, and its source files if they are not one file in support/.
 BUILT_ON = {"SwiftData": ("CoreData",), "VPhoneNetworking": ("FoundationNetworking",), "VPhoneAsyncImage": ("UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking"),
@@ -117,7 +126,7 @@ BUILT_ON = {"SwiftData": ("CoreData",), "VPhoneNetworking": ("FoundationNetworki
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift support/NumberSpecifier.swift support/Title*.swift",
            "VPhoneNumbers": "support/Number*.swift support/FormatterStrings.swift support/ScreenStrings.swift support/Title*.swift", "VPhoneStorage": "support/Storage.swift",
            "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
-           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift support/DefaultsByKey.swift", "VPhoneXML": "support/XML.swift",
+           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift", "VPhoneNames": "support/FoundationNames.swift support/DefaultsByKey.swift support/TaskInfo.swift", "VPhoneXML": "support/XML.swift", "VPhoneMemoryPressure": "support/MemoryPressure.swift",
            "VPhoneRareViews": "support/RareViews.swift", "VPhoneGenericViews": "support/GenericViews.swift", "VPhoneFileEvents": "support/FileEvents.swift", "VPhoneClockNames": "support/ClockNames.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "SwiftData": "frameworks/SwiftData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
@@ -160,7 +169,9 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "CoreBluetooth": "web/modules/CoreBluetooth/*.swift",
            "MessageUI": "web/modules/MessageUI/*.swift",
            "MultipeerConnectivity": "web/modules/MultipeerConnectivity/*.swift",
-           "simd": "frameworks/simd/*.swift"}
+           "simd": "frameworks/simd/*.swift",
+           "zlib": "frameworks/zlib/module.modulemap", "SQLite3": "frameworks/SQLite3/*",
+           "CommonCrypto": "frameworks/CommonCrypto/*"}
 
 MACROS = HERE / "frameworks/SwiftData/Macros/Macros.swift"
 
@@ -174,7 +185,7 @@ GameController GameKit HealthKit ImageIO Intents IntentsUI JavaScriptCore LinkPr
 MediaPlayer MessageUI Metal MetalKit MetricKit MobileCoreServices MultipeerConnectivity NaturalLanguage Network NetworkExtension
 ObjectiveC OSLog PDFKit PassKit PencilKit Photos PhotosUI PushKit QuartzCore QuickLook RealityKit SafariServices SceneKit
 ScreenCaptureKit Security Social Speech SpriteKit StoreKit SwiftData SystemConfiguration TipKit Translation UIKit
-UniformTypeIdentifiers UserNotifications VideoToolbox Vision VisionKit WatchConnectivity WeatherKit WebKit WidgetKit os simd
+UniformTypeIdentifiers UserNotifications VideoToolbox Vision VisionKit WatchConnectivity WeatherKit WebKit WidgetKit os simd SQLite3 zlib
 """.split())
 
 # Foundation on Linux has classes of the same names, which know nothing of managed objects. An app's own module picks these.
@@ -289,6 +300,17 @@ def needed(text):
     return names
 
 
+def visible(text):
+    """The modules whose names one package sees. Those of the app or another package could mean something else there, as `Logger` does."""
+    names = needed(text)
+    return names + [name for name in dict.fromkeys(other for module in names for other in BUILT_ON.get(module, ())) if name not in names]
+
+
+def shown(names):
+    """The compiler's options that let a file use these modules without an import."""
+    return [flag for name in names if name not in ("VPhoneResponses", "StoreKit", "CommonCrypto", *C_MODULES) for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+
+
 def managed_names(text, module=None):
     """The names that a module with Core Data takes from there in place of Foundation's, and its classes by the names that a model may
     give them. The app finds its own classes unless `@objc` names them otherwise; those of another `module` are all listed."""
@@ -311,18 +333,20 @@ def module_files(name):
 class Support:
     """What one app needs beyond the plain host. Falsy, and without effect on its build, when it needs nothing."""
 
-    def __init__(self, sources, compiled=None, package=None):
+    def __init__(self, sources, compiled=None, others=()):
         texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in sources}
         text = "\n".join(texts.values())
         self.rewritten = {p: new for p, old in texts.items() if (new := rewrite(old, phone=True)) != old}
         self.compiled = compiled
-        for name, pattern in GENERIC_CALLS.items() if package else ():
-            if name in package.generic:
+        for name, pattern in GENERIC_CALLS.items():
+            if any(name in other.generic for other in others):
                 for path, old in texts.items():
                     if (new := pattern.sub("_" + name, self.rewritten.get(path, old))) != self.rewritten.get(path, old):
                         self.rewritten[path], text = new, text + "\n" + new
         self.rewritten_digests = {str(path): hashlib.sha256(new.encode()).hexdigest() for path, new in self.rewritten.items()}
         self.generic = set()  # Types of which a package extends the generic form.
+        self.module = "app"
+        self.managed = []  # The modules of packages that hold managed object classes.
         self.modules = needed(text)
         self.view_locale = bool(re.search(r"\\(?:SwiftUI\.)?(?:EnvironmentValues)?\s*\.\s*locale\b", text))
         if compiled:
@@ -330,30 +354,33 @@ class Support:
                                ("VPhoneResponses", "vphone-responses.json"), ("FoundationNetworking", "vphone-responses.json")):
                 if (compiled / "bundle" / file).is_file() and name not in self.modules:
                     self.modules.append(name)
+            if any((compiled / "bundle").glob("*.lproj")) and "VPhoneStrings" not in self.modules:
+                self.modules.append("VPhoneStrings")
         for name in [name for module in self.modules for name in BUILT_ON.get(module, ())]:
             if name not in self.modules:
                 self.modules.append(name)
         if "VPhoneStrings" in self.modules and "VPhoneNumbers" in self.modules:
             self.modules.remove("VPhoneNumbers")
-        if package:
-            # Both hold the same titles, and Swift shows an app those of its packages, so only one of the two may be there.
-            for names in (self.modules, package.modules):
-                if "VPhoneNumbers" in names and "VPhoneStrings" in (*self.modules, *package.modules):
+        # Both hold the same titles, and Swift shows an app those of its packages, so only one of the two may be there.
+        every = [self.modules, *(other.modules for other in others)]
+        if others and any("VPhoneStrings" in names for names in every):
+            for names in every:
+                if "VPhoneNumbers" in names:
                     names[names.index("VPhoneNumbers")] = "VPhoneStrings"
         self.visible = sorted(self.modules)
-        if package:
-            # What only a package needs is built and linked, but not visible in the app's own files.
-            package.visible = sorted(package.modules)
-            self.modules += [name for name in package.modules if name not in self.modules]
+        for other in others:
+            # What only a package or the tests need is built and linked, but not visible in the app's own files.
+            other.visible = sorted(other.modules)
+            self.modules += [name for name in other.modules if name not in self.modules]
         self.models = sorted((compiled / "models").iterdir()) if compiled and (compiled / "models").is_dir() else []
         self.chosen = managed_names(text) if "CoreData" in self.modules else ""
-        if package and (others := package.managed):
+        if managed := [name for other in others for name in other.managed]:
             made = re.search(r"(?s)public enum _VPhoneClassNames.*", self.chosen)
             own = re.search(r"\{ (\[.*\]) \}", made[0])[1] if made else "[:]"
-            self.chosen = "".join(f"import {name}\n" for name in others) + (self.chosen[:made.start()] if made else self.chosen) + (
+            self.chosen = "".join(f"import {name}\n" for name in managed) + (self.chosen[:made.start()] if made else self.chosen) + (
                 "public enum _VPhoneClassNames: _ObjCClassNames {\n    public static var classes: [String: NSManagedObject.Type] {\n        let own: "
                 f"[String: NSManagedObject.Type] = {own}\n        return own" + "".join(
-                    f".merging(_VPhoneClassNames_{name}.classes) {{ own, _ in own }}" for name in others) + "\n    }\n}\n")
+                    f".merging(_VPhoneClassNames_{name}.classes) {{ own, _ in own }}" for name in managed) + "\n    }\n}\n")
         self.identified = set(re.findall(r"\b(?:extension|class)\s+(\w+)\s*:[^{]*\bIdentifiable\b", text))
         self.symbols = compiled and compiled / "AssetSymbols.swift"
         if not (self.symbols and self.symbols.is_file()):
@@ -370,7 +397,7 @@ class Support:
 
     @property
     def flags(self):
-        return [flag for name in self.visible if name not in ("VPhoneResponses", "StoreKit") for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+        return shown(self.visible)
 
     def __bool__(self):
         return bool(self.modules or self.compiled or self.rewritten)
@@ -423,7 +450,7 @@ class Support:
             if not tool.exists():
                 run([compiler, "-O", program, "-o", folder / "modelgen"])
                 (folder / "modelgen").rename(tool)
-            run([tool, folder / "Models.swift", "app", *self.models])
+            run([tool, folder / "Models.swift", self.module, *self.models])
             made = (folder / "Models.swift").read_text(encoding="utf-8")
             made = re.sub(r"\nextension (\w+): Identifiable \{\}", lambda match: "" if match[1] in self.identified else match[0], made)
             text += re.sub(r"(public var \w+: )Decimal\?(.*?\n    \})", decimal, made, flags=re.S)
@@ -447,6 +474,21 @@ class Support:
     def build(self, name, files, run, flags, clang, library, work, built):
         """Compile one of the small modules that this app imports, once for all apps that import it."""
         work.mkdir()
+        if any(path.name == "module.modulemap" for path in files):
+            for path in files:
+                if path.suffix == ".c":
+                    run([clang, "-O2", "-fPIC", "-c", path, "-o", work / f"{name}.o"])
+                else:
+                    shutil.copyfile(path, work / path.name)
+            if name not in C_MODULES:
+                return work
+            names, package = C_MODULES[name]
+            found = (Path(subprocess.check_output([clang, f"-print-file-name={file}"], text=True).strip()) for file in names)
+            place = next((path for path in found if path.is_absolute()), None)
+            if not place or name == "zlib" and not Path("/usr/include/zlib.h").is_file():
+                raise ValueError(f"{name} isn't installed on this computer. On Ubuntu and Debian it is in {package}")
+            (work / place.name).symlink_to(place)
+            return work
         if files[0].suffix == ".c":
             run([clang, "-O2", "-c", files[0], "-o", work / f"{name}.o"])
             return work
@@ -470,10 +512,12 @@ class Support:
     def link(self, built, whole=False):
         """Newest first: the linker reads an archive once, so a module comes before those it is built on.
         A --hot patch may need any part of a module, so those apps get all of it."""
-        found = [flag for folder in built.values() for flag in ("-I", folder)]
+        found, libraries = [flag for folder in built.values() for flag in ("-I", folder)], []
         for name, files in reversed(self.built()):
             folder = built[name]
-            if len(files) == 1:
+            if name in C_MODULES:
+                libraries.append(next(folder.glob("lib*")))
+            elif (folder / f"{name}.o").exists():
                 found.append(folder / f"{name}.o")
                 if name == "VPhoneDurations":
                     found.append("-l_FoundationICU")
@@ -481,7 +525,7 @@ class Support:
                 found.append(folder / f"{name}.a")
             else:
                 found += [folder / name / f"{path.stem}.o" for path in files]
-        return found
+        return found + libraries
 
     def install(self, target):
         """Put the executable beside its files, where Bundle.main looks, and leave a link in its usual place."""
