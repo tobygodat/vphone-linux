@@ -51,14 +51,17 @@ extension ScrollTargetBehavior {
     }
 }
 
-/// As recorded, a swipe much shorter than the view turns the page, and never more than one.
+/// As recorded on a page 402 points wide, a swipe of 60 points turns it and one of 20 doesn't. A finger's swipe goes on for about 4.5 times
+/// its length, so the page turns when that passes its middle. It never turns more than one.
 public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
     public init() {}
     public func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
         let rest = context.rest
         guard rest.page > 0 else { return }
+        let to = place(target, context)
+        guard abs(to - rest.from) * 4.5 >= rest.page / 2 else { return set(rest.from, &target, context) }
         let pages = stride(from: 0, to: rest.end, by: rest.page) + [rest.end]
-        set(rest.next(Array(pages), toward: place(target, context), isLimited: true), &target, context)
+        set(rest.next(Array(pages), toward: to, isLimited: true), &target, context)
     }
 }
 
@@ -66,7 +69,7 @@ public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
 public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior {
     public struct LimitBehavior: Sendable {
         fileprivate let isLimited: Bool?
-        /// A vertical view goes on, as recorded. That a horizontal one on an iPhone doesn't is from the documentation.
+        /// On an iPhone, a vertical view goes on, and a horizontal one stops at the next view. Both are recorded.
         public static let automatic = Self(isLimited: nil)
         public static let always = Self(isLimited: true), never = Self(isLimited: false), alwaysByOne = Self(isLimited: true)
     }
@@ -124,9 +127,10 @@ private struct Stop {
         let (first, last) = scroll.isVertical ? (scroll.margins[0], scroll.margins[2]) : (scroll.margins[1], scroll.margins[3])
         let start = scroll.place + first, room = (scroll.isVertical ? scroll.box.height : scroll.box.width) - first - last
         for rules in positions(of: scroll.spot) {
-            let part = rules.position!.anchor.map { scroll.isVertical ? $0.y : $0.x }
-            let line = start + (part ?? 0) * room
-            guard let id = (stops.first { $0.end > line + 0.5 } ?? stops.last)?.id, id != rules.known else { continue }
+            // The position is the nearest view, also when more of another one shows.
+            let part = rules.position!.anchor.map { scroll.isVertical ? $0.y : $0.x } ?? 0, line = start + part * room
+            func distance(_ stop: Stop) -> Double { abs(stop.start + part * (stop.end - stop.start) - line) }
+            guard let id = stops.min(by: { distance($0) < distance($1) })?.id, id != rules.known else { continue }
             rules.known = id
             rules.position!.set(id)
         }
