@@ -58,6 +58,11 @@ open class UIImage: NSObject, _ExpressibleByImageLiteral, @unchecked Sendable {
         guard let asset = CatalogImage(name, bundle: bundle) else { return nil }
         self.init(.asset(asset), points: asset.size, scale: 3)
     }
+    public convenience init?(named name: String, in bundle: Bundle?, with configuration: Configuration?) {
+        self.init(named: name, in: bundle, compatibleWith: nil)
+    }
+    /// The host has one look for each picture, so nothing in here changes one.
+    open class Configuration: NSObject, @unchecked Sendable {}
     /// Stops the app if there is no such picture, as Apple's does.
     public required convenience init(imageLiteralResourceName name: String) {
         let asset = CatalogImage(name, bundle: nil)
@@ -261,4 +266,20 @@ struct Header {
 
 extension Image {
     public init(uiImage: UIImage) { self = uiImage.image }
+    public init(decorative image: CGImage, scale: CGFloat, orientation: Orientation = .up) {
+        let turned: UIImage.Orientation = switch orientation {
+        case .up: .up
+        case .upMirrored: .upMirrored
+        case .down: .down
+        case .downMirrored: .downMirrored
+        case .left: .left
+        case .leftMirrored: .leftMirrored
+        case .right: .right
+        case .rightMirrored: .rightMirrored
+        }
+        self.init(uiImage: UIImage(cgImage: image, scale: scale, orientation: turned))
+    }
+    public init(_ image: CGImage, scale: CGFloat, orientation: Orientation = .up, label: Text) {
+        self.init(decorative: image, scale: scale, orientation: orientation)
+    }
 }

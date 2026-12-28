@@ -3,6 +3,7 @@
 
 import argparse
 import fcntl
+import itertools
 import json
 import marshal
 import os
@@ -148,7 +149,7 @@ class Script:
     def __init__(self, steps):
         self.data = json.dumps(steps).encode()
         self.count = len(steps)
-        self.eventual = any(step[0] in ("eventually", "pump", "pointer", "spread", "pan") for step in steps)
+        self.eventual = any(step[0] in ("eventually", "pump", "pointer", "spread", "pan", "drag") for step in steps)
 
     def decode(self):
         return json.loads(self.data)
@@ -328,10 +329,16 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         from thirdparty import Packages
 
         packages = Packages(plan, getattr(args, "package_language", None))
-    # The app and its packages share one host.
-    shared_texts = [*texts, *(packages.texts() if packages else ())]
+    tests = None
+    if plan := getattr(args, "tests", None):
+        from app_tests import Tests
+
+        tests = Tests(plan)
+    test_texts = tests.texts() if tests else []
+    # The app, its packages and its tests share one host.
+    shared_texts = [*texts, *(packages.texts() if packages else ()), *test_texts]
     combine = combine_sources(b"\n".join(shared_texts))
-    names = "FoundationModelNames" if any(map(needs_model_names, texts)) else None
+    names = "FoundationModelNames" if any(map(needs_model_names, [*texts, *test_texts])) else None
     exported = names
     if pooled:
         # One host for every app, whatever it uses.
@@ -339,7 +346,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
 
         combine = sorted((HERE / "Combine").glob("*.swift"))
         exported = "FoundationModelNames"
-    models = [names, "Observation" if any(map(needs_observation, texts)) else None]
+    models = [names, "Observation" if any(map(needs_observation, [*texts, *test_texts])) else None]
     batch = HERE / "Batch.c"
     native = [batch, HERE / "LivePool.c"] if portable else [batch]
     plugin = HERE / "preview_macro.py"
@@ -355,26 +362,34 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
     from support import BUILT_ON, Support
 
-    support = Support(sources, getattr(args, "resources", None), packages.support if packages else None)
+    support = Support(sources, getattr(args, "resources", None), [*([packages.support] if packages else []), *(target.support for target in (tests.targets if tests else ()))])
+    if tests:
+        support.module = tests.module
     if pooled:
         support.view_locale = True
     if wanted := getattr(args, "modules", None):
         support.modules = [*dict.fromkeys(name for module in wanted for name in (module, *BUILT_ON.get(module, ())))]
     hot_host = getattr(args, "hot_host", False)
     app_flags = ["-swift-version", args.swift_version]
-    # Objects for a main.swift, which has its code at the top level and no view.
+    # Objects for a program without a view. Its code is at the top level of a main.swift, as in some apps.
     program = getattr(args, "program", ())
-    app_front = [flag for flag in flags if flag != "-parse-as-library"] if program else flags
+    app_front = [flag for flag in flags if flag != "-parse-as-library"] if program or any(path.name == "main.swift" for path in sources) else flags
     app_flags.extend(map(str, program))
     if portable or pooled or hot_host or getattr(args, "prepare", None):
         app_flags.append("-O")
+    elif tests:
+        app_flags.extend(tests.app_flags())
     else:
         app_flags.extend(["-Onone", "-Xfrontend", "-assert-config", "-Xfrontend", "Release", "-Xcc", "-Os"])
     if args.default_isolation != "nonisolated":
         app_flags.extend(["-default-isolation", args.default_isolation])
     for name in filter(None, models):
         app_flags.extend(["-Xfrontend", "-import-module", "-Xfrontend", name])
-    incremental = not portable and not pooled and len(sources) > 1 and os.path.isabs(compiler) and os.path.isabs(clang)
+    # The host calls an app's module "app", except for its unit tests. An app may write its own name before that of a type.
+    own_name = re.sub(r"\W", "_", getattr(args, "module", None) or (getattr(args, "project", None) or {}).get("target", ""), flags=re.A)
+    if not tests and own_name not in ("", "app") and any(re.search(rb"\b" + own_name.encode() + rb"\s*\.\s*[A-Z]", text) for text in texts):
+        app_flags.extend(["-module-alias", f"{own_name}=app"])
+    incremental = not portable and not pooled and not tests and len(sources) > 1 and os.path.isabs(compiler) and os.path.isabs(clang)
     if incremental:
         app_flags.extend([
             "-incremental", "-enable-batch-mode", "-j", "2" if parallel else "1",
@@ -389,7 +404,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         icu_inputs = [path for name, files in support.built() if name != "VPhoneNumbers" for path in files]
         if len(combine) > 1:
             icu_inputs.extend(combine)
-        if any(map(needs_icu, [*texts, *(packages.texts() if packages else [])])) or any(needs_icu(p.read_bytes()) for p in icu_inputs):
+        if tests or any(map(needs_icu, [*texts, *(packages.texts() if packages else [])])) or any(needs_icu(p.read_bytes()) for p in icu_inputs):
             app_flags.extend(LINK_ICU)
         else:
             for name in ASKS_ICU:
@@ -412,6 +427,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         host_flags.extend(["-D", "VPHONE_EVENTUALLY"])
     if flow:
         host_flags.extend(["-D", "VPHONE_FLOW"])
+    if tests:
+        host_flags.extend(["-D", "VPHONE_TESTS"])
     if len(combine) > 1:
         host_flags.extend(["-D", "VPHONE_COMBINE"])
     if pooled or any(map(observes, shared_texts)):
@@ -445,7 +462,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         config = ["SwiftUI", host_flags, object_flags, host_objects, exported, *([hot_host.parent.name] if pooled and hot_host else []), *(DEVICE if pooled else [])]
         host = key(fingerprints(host_inputs), config, version)
         files = fingerprints(sources)
-        config = [host, args.view, app_flags, *support.identity(), *(packages.identity() if packages else ())]
+        config = [host, args.view, app_flags, *support.identity(), *(packages.identity() if packages else ()), *(tests.identity() if tests else ())]
         return cache / host, cache / key(files, config, version), files, stamps
 
     def compile_host(staging):
@@ -562,9 +579,18 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             command = app_front + macros + app_flags + overlay + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if pooled:
                 includes = [option for folder in (library / "include", *shared, *built) for option in ("-I", folder)]
-                compile_source(flags + macros + app_flags + overlay + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
+                compile_source(app_front + macros + app_flags + overlay + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
                 one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules,
                                  program=bool(hot_host), hot=bool(hot))
+            elif tests:
+                made = tmp / "modules"
+                made.mkdir()
+                includes = [option for folder in (library / "include", *shared, *built) for option in ("-I", folder)]
+                compile_source(flags + macros + app_flags + overlay + [
+                    *includes, *inputs, "-emit-module", "-emit-module-path", made / f"{tests.module}.swiftmodule", "-emit-object", "-o", tmp / "app.o"])
+                names = [flag for name in filter(None, models) for flag in ("-Xfrontend", "-import-module", "-Xfrontend", name)]
+                objects += tests.compile(compile_source, compiler, flags + macros, includes, names, made, cache, tmp, len(combine) > 1)
+                compile_source([*flags, *app_flags, tmp / "app.o", *objects, *modules, *host, library / "Combine.o", "-o", tmp / "app"], env=link_environment())
             elif incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *(folder.name for folder in (*shared, *built))], library.name))
                 if support.rewritten:
@@ -589,8 +615,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         return target / "app", "built"
 
 
-def launch(app, directory, steps, timeout, *, save_log=True):
-    env = dict(os.environ, HOME=str(directory), TMPDIR=str(directory), XDG_CACHE_HOME=str(directory))
+def launch(app, directory, steps, timeout, *, save_log=True, **settings):
+    env = dict(os.environ, HOME=str(directory), TMPDIR=str(directory), XDG_CACHE_HOME=str(directory), **settings)
     with (
         open(directory / "app.log" if save_log else os.devnull, "wb") as log,
         subprocess.Popen(
@@ -618,7 +644,7 @@ def launch(app, directory, steps, timeout, *, save_log=True):
     return process.pid, None
 
 
-def scenario(app, output, index, name, steps, timeout):
+def scenario(app, output, index, name, steps, timeout, order=None):
     directory = output / f"{index:04d}"
     directory.mkdir()
     result = {"name": name, "directory": directory.name, "steps": steps, "ok": False}
@@ -628,7 +654,14 @@ def scenario(app, output, index, name, steps, timeout):
 
         result.update(play(steps, app, directory, timeout))
         return capture(app, directory, dict(result, steps=Script(result["steps"])))
-    result["pid"], error = launch(app, directory, steps, timeout)
+    if order:
+        result["order"] = order
+    # The first order is the one of the responses file.
+    settings = {"VPHONE_ORDER": str(order)} if order and order > 1 else {}
+    result["pid"], error = launch(app, directory, steps, timeout, **settings)
+    if settings:
+        with open(directory / "app.log", errors="replace") as log:
+            result["first_answers"] = [line.split(": ", 1)[1].rstrip("\n") for line in log if re.match(r"First of \d+ answers: ", line)]
     if error:
         return dict(result, error=error)
     return capture(app, directory, result)
@@ -921,20 +954,20 @@ def batch(app, output, cases, jobs, timeout):
     return results
 
 
-def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=False):
+def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=False, orders=()):
     output.mkdir(parents=True)
     results = None
     if batched and len(cases) > 1 and timeout <= 2**31 - 1:
         results = batch(app, output, cases, jobs, timeout)
-    if results is None and len(cases) == 1:
+    if results is None and len(cases) == 1 and not orders:
         results = [scenario(app, output, 1, *cases[0], timeout)]
     if results is None:
         import concurrent.futures
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
             futures = [
-                pool.submit(scenario, app, output, i, name, steps, timeout)
-                for i, (name, steps) in enumerate(cases, 1)
+                pool.submit(scenario, app, output, i, name, steps, timeout, order)
+                for i, (order, (name, steps)) in enumerate(itertools.product(orders or [None], cases), 1)
             ]
             results = [future.result() for future in futures]
     failed = sum(not result["ok"] for result in results)
@@ -946,6 +979,9 @@ def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=Fals
         elapsed_ms=round((time.monotonic() - start) * 1000),
         output=str(output),
     )
+    if orders:
+        report["orders"] = [orders[0], orders[-1]]
+        report["order_draws"] = sum(len(result.get("first_answers", ())) for result in results)
     if unanswered := sorted({request for result in results for request in result.get("unanswered", ())}):
         report["unanswered"] = unanswered
     if ignored := sorted({call for result in results for call in result.get("ignored", ())}):
@@ -993,12 +1029,17 @@ def run(argv):
     parser.add_argument("--swift-version", choices=("4", "4.2", "5", "6"), default="6", help="App language mode (default 6)")
     parser.add_argument("--default-isolation", choices=("nonisolated", "MainActor"), default="nonisolated",
                         help="Isolation of app declarations without an annotation (default nonisolated)")
-    parser.add_argument("--checks", type=Path, required=True)
+    parser.add_argument("--checks", type=Path)
+    parser.add_argument("--tests", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--flow", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--repeat", type=int, default=1)
+    order = parser.add_mutually_exclusive_group()
+    order.add_argument("--orders", type=int, default=0, help="Run the suite in N orders of the answers that are due together")
+    order.add_argument("--order", type=int, default=0, help="Run the suite in this one of those orders")
     parser.add_argument("--timeout", type=int, default=10, help="Seconds allowed per app process")
     parser.add_argument("--resources", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--module", help=argparse.SUPPRESS)
     parser.add_argument("--packages", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--package-language", help=argparse.SUPPRESS)
     parser.add_argument("--binary", type=Path, help=argparse.SUPPRESS)
@@ -1010,6 +1051,14 @@ def run(argv):
     dest.add_argument("--prepare", type=Path, help="Write an executable wrapper for vphone test")
     args = parser.parse_args(argv)
     start = time.monotonic()
+    if args.tests:
+        from app_tests import check as check_tests
+
+        app, build_state = build(args)
+        report = {"build": build_state, "build_ms": round((time.monotonic() - start) * 1000)}
+        return check_tests(app, args.output.resolve(), args.timeout, report, start)
+    if not args.checks:
+        parser.error("the following arguments are required: --checks")
     if args.portable and bool(args.binary) == bool(args.prepare):
         parser.error("--portable requires either --prepare or --binary")
     if args.portable and args.prepare:
@@ -1020,7 +1069,12 @@ def run(argv):
         suite = json.loads(args.checks.read_text())
     else:
         suite = scenarios(scenario_pairs(args.checks.read_text()), compact=True)
-    if not 1 <= args.jobs <= 64 or not 1 <= args.repeat * len(suite) <= 10000 or args.timeout <= 0:
+    orders = range(1, args.orders + 1) or ([args.order] if args.order else ())
+    if (args.orders or args.order) and (args.flow or args.web or args.prepare):
+        raise ValueError("--orders and --order need JSON checks in the default host")
+    if args.orders < 0 or not 0 <= args.order < 2**63:
+        raise ValueError("Orders count from 1")
+    if not 1 <= args.jobs <= 64 or not 1 <= args.repeat * len(suite) * (len(orders) or 1) <= 10000 or args.timeout <= 0:
         raise ValueError("Use 1–64 jobs, 1–10000 total scenarios and a positive timeout")
     if args.binary:
         app, build_state = args.binary.resolve(strict=True), "prepared"
@@ -1048,7 +1102,8 @@ def run(argv):
             report["prepared"] = str(args.prepare)
         return dict(report, ok=True)
     check(app, args.output.resolve(), list(suite.items()) * args.repeat, report, start,
-          jobs=args.jobs, timeout=args.timeout, batched=args.portable or not (args.binary or args.web or args.flow))
+          jobs=args.jobs, timeout=args.timeout, orders=orders,
+          batched=not orders and (args.portable or not (args.binary or args.web or args.flow)))
     return report
 
 

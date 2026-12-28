@@ -52,7 +52,7 @@ A live check describes the running app, not a fresh test. The command above runs
 
 ### Watch animations
 
-After a tap, the live preview plays the app's animations and transitions at 60 frames a second. The app itself is already at the end, so you can tap again right away. The server sends each movement once, with only the parts of the picture that change. An endless animation, such as a pulsing dot, repeats its last round until your next action. A movement plays for at most 4 seconds, or 8 with an endless one. Nothing plays if your system asks for reduced motion.
+After a tap, the live preview plays the app's animations and transitions at 60 frames a second. The app itself is already at the end, so you can tap again right away. The server sends each movement once, with only the parts of the picture that change. An endless animation, such as a pulsing dot, repeats its last round until your next action. A movement plays for at most 4 seconds, or 8 with an endless one. A `TimelineView` plays nothing more once it has built the same screen at least 30 times in a row and for more than 1.1 seconds. Nothing plays if your system asks for reduced motion.
 
 The recording doesn't change: exported checks go straight to the final screens. To check a moment in between, add [`pump`](README.md#animation) to them by hand.
 

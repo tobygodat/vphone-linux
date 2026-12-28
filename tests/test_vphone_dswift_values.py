@@ -260,7 +260,8 @@ struct Root: View {
 """, [["expect", "leading true false"], ["expect", "center false true"], ["tap", "go"], ["expect", "gone"]])
         text = json.dumps(trees)
         self.assertIn("#7676801f", text)
-        self.assertIn('"shadow"', text)
+        # The fill is the foreground's, as in Apple's recording LevelPixels.
+        self.assertIn('{"kind": "level", "level": 1, "shadow": ["red", 4.0, 0.0, 2.0]}', text)
 
     def test_only_apps_that_may_ask_icu_link_it(self):
         root = 'struct Root: View {{ @State private var done = false; var body: some View {{ {}; Button("Go") {{ Task {{ done = true }} }}; Text(done ? "Done" : "Idle") }} }}'
