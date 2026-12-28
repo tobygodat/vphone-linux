@@ -262,8 +262,17 @@ final class AppearMark {
 /// How far a list or scroll view is scrolled, in points.
 final class ScrollSpot {
     var x = 0.0, y = 0.0
+    var rules: ScrollRuling?
     var pull: ScrollPull?
 }
+
+/// Where a scroll view comes to rest, and who hears of it. See ScrollTargets.swift.
+@MainActor protocol ScrollRuling: AnyObject {
+    func claim(_ spot: ScrollSpot)
+    /// Scrolls by these points and on to where the view comes to rest.
+    func move(_ scroll: ScrollBox, by points: Double, in tree: ViewTree)
+}
+
 /// Places a scroll view by its anchors. ScrollAnchor.swift has the only one, so that other apps do not link it.
 @MainActor class ScrollPull {
     /// `spare` is how much longer the content is than its scroll view.

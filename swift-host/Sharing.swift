@@ -12,6 +12,7 @@ extension Transferable where Representation == Never {
 }
 extension String: Transferable {}
 extension URL: Transferable {}
+extension Image: @unchecked Transferable {}
 
 /// Only the share sheet shows it, and checks don't see that sheet.
 @preconcurrency @MainActor public struct SharePreview {
