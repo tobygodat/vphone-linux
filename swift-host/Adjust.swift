@@ -92,8 +92,3 @@ func spoken(_ value: some Any) -> String {
         }.body
     }
 }
-
-extension View {
-    /// Leaves out the labels of toggles, steppers and pickers. Checks still find the control by its label.
-    public func labelsHidden() -> some View { environment(\.hidesLabels, true) }
-}

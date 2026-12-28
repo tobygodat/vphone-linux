@@ -14,7 +14,7 @@ public struct EnvironmentValues {
     enum BuiltIn {
         case isEnabled, colorScheme, colorSchemeContrast, font, lineLimit, locale, calendar, timeZone, layoutDirection
         case horizontalSizeClass, verticalSizeClass, scenePhase, dynamicTypeSize, displayScale, editMode, openURL
-        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, hidesLabels, menu, toggleMaker
+        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, toggleMaker, redaction, search, searchBar, hidesLabels
         case pickerStyle, tabViewStyle, pageDots, pageBackground
     }
 
@@ -72,7 +72,6 @@ public struct EnvironmentValues {
     }
 
     public var isEnabled: Bool { get { self[.isEnabled, default: true] } set { self[.isEnabled, default: true] = newValue } }
-    var hidesLabels: Bool { get { self[.hidesLabels, default: false] } set { self[.hidesLabels, default: false] = newValue } }
     public var colorScheme: ColorScheme { get { self[.colorScheme, default: .light] } set { self[.colorScheme, default: .light] = newValue } }
 
     /// Closes the screen that holds the view. Nil on the first screen, where there is nothing to close.
@@ -87,6 +86,22 @@ public struct EnvironmentValues {
     var buttonMaker: ButtonMaker? {
         get { self[.buttonMaker, default: nil] }
         set { self[.buttonMaker, default: nil] = newValue }
+    }
+    var hidesLabels: Bool {
+        get { self[.hidesLabels, default: false] }
+        set { self[.hidesLabels, default: false] = newValue }
+    }
+    var search: (isActive: Bool, close: () -> Void)? {
+        get { self[.search, default: nil] }
+        set { self[.search, default: nil] = newValue }
+    }
+    var searchBar: SearchBar? {
+        get { self[.searchBar, default: nil] }
+        set { self[.searchBar, default: nil] = newValue }
+    }
+    public var redactionReasons: RedactionReasons {
+        get { self[.redaction, default: []] }
+        set { self[.redaction, default: []] = newValue }
     }
     /// The menu whose items are being built.
     var menu: OpenMenu? {
@@ -145,6 +160,18 @@ extension Group {
             }
         }
     }
+}
+
+/// What `.badge` puts on a tab or at the end of a row.
+struct Badge {
+    let text: String
+    var count: Int?
+    /// The accessibility value on a tab, which reads a count as "3 items".
+    var onTab: Badge { Badge(text: text, spoken: count.map { "\($0) item" + ($0 == 1 ? "" : "s") }) }
+    private(set) var spoken: String?
+
+    init(text: String, count: Int? = nil) { (self.text, self.count) = (text, count) }
+    private init(text: String, spoken: String?) { (self.text, self.spoken) = (text, spoken) }
 }
 
 /// Builds the toggles below a `.toggleStyle`.
