@@ -1,5 +1,5 @@
 extension ToolbarItemPlacement {
-    /// Items for these stand in a menu called "More" with a glass of its own, right of the others, as recorded in ToolbarGroups.
+    /// Items for these stand in a menu called "More", right of the others, as recorded in ToolbarPlaces.
     @MainActor public static var secondaryAction: Self {
         BarStyling.overflow = { items in
             Menu { items } label: { Image(systemName: "ellipsis").accessibilityLabel("More") }.group

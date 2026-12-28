@@ -145,6 +145,33 @@ class Bars(unittest.TestCase):
         for index, shown in enumerate((True, False, False, False, True, True)):
             self.assertEqual("#34c759" in render(trees[index], phone=True), shown)
 
+    def test_a_view_above_the_tab_bar(self):
+        """The places are those of the recording BottomAccessory."""
+        _, trees = self.exercise("""
+            struct Shown: View {
+                @Environment(\\.tabViewBottomAccessoryPlacement) private var placement
+                var body: some View {
+                    HStack { Text(placement == .expanded ? "Playing" : "Other"); Spacer(); Button("Stop") {} }.padding(.horizontal, 14)
+                }
+            }
+            struct Root: View {
+                @State private var isOn = true
+                var body: some View {
+                    TabView {
+                        Tab("Home", systemImage: "house") { Button("Turn") { isOn.toggle() } }
+                        Tab("Other", systemImage: "star") { Text("Second") }
+                    }
+                    .tabViewBottomAccessory(isEnabled: isOn) { Shown() }
+                }
+            }
+        """, [["tap", "Turn"], ["absent", "Playing"], ["tap", "Turn"], ["tap", "Other"], ["expect", "Playing"]])
+        with_view, without = self.places(trees[0]), self.places(trees[1])
+        for name, apples in (("Playing", (35, 748.83, 55, 20.33)), ("Stop", (331.33, 749, 35.67, 20)), ("Home", (25, 795, 176, 54)), ("Other", (201, 795, 176, 54))):
+            for ours, theirs in zip(with_view[name], apples):
+                self.assertAlmostEqual(ours, theirs, delta=1.7)
+        self.assertEqual([without[name][0] for name in ("Home", "Other")], [111, 197])
+        self.assertAlmostEqual(without["Turn"][1] - with_view["Turn"][1], 28, delta=0.4)
+
     def test_a_pinned_item_stands_right_of_the_overflow_menu(self):
         """The places are those of OverflowMenus."""
         _, trees = self.exercise("""
@@ -165,6 +192,74 @@ class Bars(unittest.TestCase):
         for name, apples in (("More", (285, 66, 38, 36)), ("Settings", (339, 66, 43, 36))):
             for ours, other in zip(places[name], apples):
                 self.assertAlmostEqual(ours, other, delta=0.7)
+
+    def test_toolbar_spacers_part_the_glass(self):
+        """The first bar is that of ToolbarPlaces, as wide as the texts are here."""
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var page = 0
+                var body: some View {
+                    NavigationStack {
+                        Button("Next") { page += 1 }.toolbar {
+                            ToolbarItemGroup(placement: .topBarTrailing) { Button("G1") {}; Button("G2") {} }
+                            if page == 0 { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
+                            ToolbarItem(placement: .topBarTrailing) { Button("G3") {} }
+                            ToolbarSpacer(placement: .topBarTrailing)
+                            ToolbarItem(placement: .bottomBar) { Button("B1") {} }
+                            ToolbarSpacer(page == 0 ? .flexible : .fixed, placement: .bottomBar)
+                            ToolbarItem(placement: .bottomBar) { Button("B2") {} }
+                        }
+                    }
+                }
+            }
+        """, [["expect", "G3"], ["tap", "Next"]])
+        first, second = (self.places(tree) for tree in list(trees.values())[-2:])
+        def gap(places, left, right):
+            return places[right][0] - places[left][0] - places[left][2]
+        self.assertAlmostEqual(first["G3"][0] + first["G3"][2], 382, delta=0.7)
+        self.assertAlmostEqual(gap(first, "G1", "G2"), 17, delta=1)
+        self.assertAlmostEqual(gap(first, "G2", "G3"), 20, delta=0.7)
+        self.assertAlmostEqual(gap(second, "G2", "G3"), 16, delta=0.7)
+        self.assertGreater(gap(first, "B1", "B2"), 200)
+        self.assertAlmostEqual(gap(second, "B1", "B2"), 20, delta=0.7)
+
+    def test_a_subtitle_stands_under_the_title(self):
+        """The places are those of Subtitles."""
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var page = 0
+                var next: some View { Button("Next") { page += 1 } }
+                var body: some View {
+                    NavigationStack {
+                        switch page {
+                        case 0: List { next }.navigationTitle("Large").navigationSubtitle("Below large").navigationSubtitle("Outer")
+                        case 1: List { next }.navigationTitle("Inline").navigationSubtitle("Below inline").navigationBarTitleDisplayMode(.inline)
+                        case 2:
+                            List { next }.navigationTitle("Title").navigationBarTitleDisplayMode(.inline)
+                                .navigationSubtitle(Text("A much longer subtitle that needs all of the room it can get").bold())
+                                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Save") {} } }
+                        case 3: List { next }.navigationSubtitle("Alone")
+                        default: List { Text("Row") }.navigationTitle("Outer").navigationSubtitle("")
+                        }
+                    }
+                }
+            }
+        """, [["expect", "Below large"], ["absent", "Outer"], ["tap", "Next"], ["expect", "Below inline"], ["tap", "Next"], ["tap", "Next"], ["tap", "Next"]])
+        pages = [self.places(trees[step]) for step in sorted(trees)]
+        pages = [page for index, page in enumerate(pages) if not index or page != pages[index - 1]]
+        for page, apples in zip(pages, (
+            {"Large": (16, 122.67, 90, 40.67), "Below large": (16.17, 161, 62.33, 13.33), "Next": (16, 187.33, 370, 52)},
+            {"Inline": (181.67, 67.67, 38.67, 18.33), "Below inline": (167.33, 85.67, 67.33, 14.67), "Next": (16, 151, 370, 52)},
+            {"Title": (16, 67.67, 31.67, 18.33), "A much longer subtitle that needs all of the room it can get": (16, 85.67, None, 14.67)},
+            {"Next": (16, 97, 370, 52)},
+            {"Outer": (16, 119.67, 90.33, 40.67), "Row": (16, 168, 370, 52)},
+        ), strict=True):
+            for name, place in apples.items():
+                for ours, theirs in zip(page[name], place):
+                    # A text that is cut off ends up to 4 points earlier here.
+                    if theirs is not None:
+                        self.assertAlmostEqual(ours, theirs, delta=1.1, msg=name)
+        self.assertNotIn("Alone", pages[3])
 
     def test_a_bare_bar_item_reaches_the_margin(self):
         """The places are those of ToolbarGroups."""

@@ -781,7 +781,7 @@ extension ViewTree {
         if let back, !isHidden, !nodes.contains(where: { $0.hides(.backButton) }) {
             header.append(Node(kind: "button", title: "Back", identifier: "vphone.back", tap: back))
         }
-        let slots = isHidden ? [] : Node.bar(items, [.leading, .title, .trailing, .search])
+        let slots = isHidden ? [] : Node.bar(items, [.leading, .title, .subtitle, .trailing, .search])
         if let title, !title.isEmpty, !isHidden, !(mode == .inline && slots.contains { $0.slot == "title" }) {
             let font: Font = switch mode ?? .automatic {
             case .automatic: isRoot ? .title : .headline

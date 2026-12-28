@@ -342,6 +342,10 @@ struct Root: View {
                 .sensoryFeedback(trigger: count) { _, new in new > 3 ? .increase : nil }
             Text(verbatim: "Count \(count)").help("How often").drawingGroup().drawingGroup(opaque: true, colorMode: .linear)
         }
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .contentShape([.interaction, .accessibility], .buttonBorder).contentShape(.buttonBorder)
+        .presentationSizing(.page).presentationSizing(.fitted.sticky(horizontal: true))
+        .menuOrder(.fixed).privacySensitive()
         .persistentSystemOverlays(.hidden)
     }
 }

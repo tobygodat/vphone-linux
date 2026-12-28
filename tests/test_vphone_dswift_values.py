@@ -81,6 +81,66 @@ class SwiftValues(unittest.TestCase):
         self.assertEqual([is_dark(c) for c in ("black", "black@ff", "black@20", "clear", "#00000010", "#000000")],
                          [True, True, False, False, False, True])
 
+    def test_mixed_and_resolved_colors(self):
+        """The mixes and the resolved values are those of the recordings MotionValues and ColorValues."""
+        frames = self.exercise("""
+            struct Root: View {
+                @Environment(\\.colorScheme) private var scheme
+                private let red = Color(red: 1, green: 0, blue: 0), blue = Color(red: 0, green: 0, blue: 1)
+                private func text(_ color: Color, _ scheme: ColorScheme = .light) -> String {
+                    var values = EnvironmentValues()
+                    values.colorScheme = scheme
+                    let c = color.resolve(in: values)
+                    return [c.red, c.green, c.blue, c.opacity].map { "\\(Int(($0 * 255).rounded()))" }.joined(separator: " ")
+                }
+                var body: some View {
+                    VStack {
+                        Text(text(red.mix(with: blue, by: 0.5)))
+                        Text(text(red.mix(with: blue, by: 0.5, in: .device)))
+                        Text(text(.secondary, .dark))
+                        Text(text(.green.opacity(0.5)))
+                        Text(text(Color(Color.red)))
+                        Text("mixed").foregroundStyle(Color.primary.mix(with: .red, by: 0))
+                        Text("resolved").foregroundStyle(Color.Resolved(red: 0.2, green: 0.4, blue: 0.6))
+                    }
+                }
+            }
+        """, [["expect", "140 83 162 255"], ["expect", "128 0 128 255"], ["expect", "235 235 245 153"], ["expect", "52 199 89 128"],
+              ["expect", "255 56 60 255"]])
+        shown = {node["title"]: node.get("foreground") for node in frames[-1]["tree"][0]["children"]}
+        self.assertEqual((shown["mixed"], shown["resolved"]), ("#000000|#ffffff", "#336699"))
+
+    def test_a_style_of_the_apps_own_follows_the_environment(self):
+        frames = self.exercise("""
+            private struct ThemedKey: EnvironmentKey { static let defaultValue = false }
+            extension EnvironmentValues { var isThemed: Bool { get { self[ThemedKey.self] } set { self[ThemedKey.self] = newValue } } }
+            struct Tone: ShapeStyle {
+                func resolve(in environment: EnvironmentValues) -> Color { environment.colorScheme == .dark ? .white : .red }
+            }
+            struct Themed: ShapeStyle {
+                func resolve(in environment: EnvironmentValues) -> AnyShapeStyle {
+                    environment.isThemed ? AnyShapeStyle(.green) : AnyShapeStyle(.tertiary)
+                }
+            }
+            extension ShapeStyle where Self == Tone { static var tone: Tone { Tone() } }
+            struct Inside: View { var body: some View { Text("themed").foregroundStyle(Themed()) } }
+            struct Root: View {
+                @State private var isThemed = false
+                var body: some View {
+                    VStack {
+                        Text("tone").foregroundStyle(.tone)
+                        Inside()
+                        Button("Turn") { isThemed.toggle() }
+                    }.environment(\\.isThemed, isThemed)
+                }
+            }
+        """, [["tap", "Turn"], ["expect", "tone"]])
+        before, after = ({node["title"]: node for node in frame["tree"][0]["children"]} for frame in (frames[0], frames[-1]))
+        self.assertEqual(before["tone"]["foreground"], "red|white")
+        self.assertEqual(before["themed"].get("foreground"), None)
+        self.assertEqual(before["themed"]["paint"]["level"], 3)
+        self.assertEqual(after["themed"]["foreground"], "green")
+
     def test_font_sizes_weights_and_designs(self):
         cases = [
             (".title3", 20, 400), (".callout", 16, 400), (".footnote", 13, 400), (".caption2", 11, 400),
