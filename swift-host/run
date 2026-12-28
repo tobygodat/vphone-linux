@@ -296,7 +296,12 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
     support = Support(sources, getattr(args, "resources", None))
     if pooled:
         support.view_locale = True
-    app_flags = ["-swift-version", args.swift_version, "-O"]
+    hot_host = getattr(args, "hot_host", False)
+    app_flags = ["-swift-version", args.swift_version]
+    if portable or pooled or hot_host or getattr(args, "prepare", None):
+        app_flags.append("-O")
+    else:
+        app_flags.extend(["-Onone", "-Xfrontend", "-assert-config", "-Xfrontend", "Release", "-Xcc", "-Os"])
     if args.default_isolation != "nonisolated":
         app_flags.extend(["-default-isolation", args.default_isolation])
     for name in filter(None, models):

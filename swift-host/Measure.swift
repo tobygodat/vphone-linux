@@ -889,17 +889,19 @@ private final class LayersBox: Sized {
 
 /// A navigation or tool bar, and the rest of the screen centered below it.
 private final class ScreenBox: Sized {
-    let bar: Double, content: Sized
-    init(bar: Double, isBelowTitle: Bool, _ content: Sized) {
-        (self.bar, self.content) = (bar, content)
+    let bar: Double, drop: Double?, content: Sized
+    /// `drop` is how far the items of a navigation bar start below its top. With other views above the bar it is at least 10.
+    init(bar: Double, drop: Double? = nil, isBelowTitle: Bool, _ content: Sized) {
+        (self.bar, self.drop, self.content) = (bar, drop, content)
         var top = content
         while let inside = (top as? StackBox)?.children ?? (top as? LayersBox)?.children, inside.count == 1 { top = inside[0] }
         if isBelowTitle { (top as? ScrollBox)?.isBelowTitle = true }
     }
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
         let own = size(width, height)
-        let room = Box(x: x, y: y + bar, width: own.width, height: max(0, own.height - bar))
         let outer = scene.room
+        let bar = if let drop, abs(y - outer.y) >= 0.5 { bar + max(0, 10 - drop) } else { bar }
+        let room = Box(x: x, y: y + bar, width: own.width, height: max(0, own.height - bar))
         if abs(y - outer.y) < 0.5 { scene.room = room }
         center(content, in: room, room.width, room.height, (0.5, 0.5), scene)
         scene.room = outer
@@ -932,6 +934,8 @@ private final class DockBox: Sized {
     init(_ spot: ScrollSpot) { self.spot = spot }
 
     var axes: Axis.Set { .vertical }
+    /// The app's own margins above, before, below and after the content, which keep a view that is scrolled to off the edges.
+    var margins: [Double] { [0, 0, 0, 0] }
     /// The size of all its content.
     func content() -> Size { Size(width: 0, height: 0) }
     func placeContent(_ x: Double, _ y: Double, in scene: Scenery) {}
@@ -979,8 +983,9 @@ private final class DockBox: Sized {
             if let part { place += start + part * length - part * room } else if start < 0 || length > room { place += start }
             else if start + length > room { place += start + length - room }
         }
-        if axes.contains(.horizontal) { move(&spot.x, target.x - box.x, target.width, box.width, anchor?.x) }
-        if axes.contains(.vertical) { move(&spot.y, target.y - box.y, target.height, box.height, anchor?.y) }
+        let edges = margins
+        if axes.contains(.horizontal) { move(&spot.x, target.x - box.x - edges[1], target.width, box.width - edges[1] - edges[3], anchor?.x) }
+        if axes.contains(.vertical) { move(&spot.y, target.y - box.y - edges[0], target.height, box.height - edges[0] - edges[2], anchor?.y) }
         _ = clampSpot()
     }
 }
@@ -988,27 +993,30 @@ private final class DockBox: Sized {
 final class ScrollViewBox: ScrollBox {
     let child: Sized
     private let node: Node
+    override var margins: [Double] { edges }
+    private let edges: [Double]
     init(_ node: Node, _ child: Sized) {
-        (self.node, self.child) = (node, child)
+        (self.node, self.child, edges) = (node, child, node.margins.map { $0 ?? 0 })
         super.init(node.spot ?? ScrollSpot())
     }
     override var axes: Axis.Set { node.scrollAxes ?? .vertical }
     private func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) {
-        (axes.contains(.horizontal) ? nil : width, axes.contains(.vertical) ? nil : height)
+        (axes.contains(.horizontal) ? nil : width.map { max(0, $0 - edges[1] - edges[3]) }, axes.contains(.vertical) ? nil : height.map { max(0, $0 - edges[0] - edges[2]) })
     }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
         let (w, h) = inner(width, height)
-        let own = child.size(w, h)
+        let own = padded(child.size(w, h))
         return Size(width: axes.contains(.horizontal) ? width ?? own.width : own.width,
                     height: axes.contains(.vertical) ? height ?? own.height : own.height)
     }
     override func content() -> Size {
         let (w, h) = inner(box.width, box.height)
-        return child.size(w, h)
+        return padded(child.size(w, h))
     }
+    private func padded(_ size: Size) -> Size { Size(width: size.width + edges[1] + edges[3], height: size.height + edges[0] + edges[2]) }
     override func placeContent(_ x: Double, _ y: Double, in scene: Scenery) {
         let (w, h) = inner(box.width, box.height)
-        child.put(x, y, w, h, in: scene)
+        child.put(x + edges[1], y + edges[0], w, h, in: scene)
     }
 }
 
@@ -1174,7 +1182,7 @@ extension Alignment {
             let hasLargeTitle = titled && node.navigationBar != .inline && !isSearching
             let rows = (hasLargeTitle ? 52 : 0) + (isSearching ? 0 : Double(searches.count) * 54)
             let height = isShown ? 54 + (isInSheet ? 16 : 0) + rows : 0.0
-            return ScreenBox(bar: height, isBelowTitle: rows > 0, stack(Array(children.dropFirst()), face))
+            return ScreenBox(bar: height, drop: isShown ? isInSheet ? 16 : 0 : nil, isBelowTitle: rows > 0, stack(Array(children.dropFirst()), face))
         }
         let isRow = node.kind == "row"
         let alignment = isRow ? Alignment(horizontal: .center, vertical: node.rowAlignment ?? .center).part.1
