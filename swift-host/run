@@ -230,12 +230,22 @@ def toolchain(compiler, clang):
     return identity
 
 
+@contextmanager
+def alone(target):
+    """Let only one build at a time make this folder."""
+    with target.with_name(target.name + ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def make_once(target, make):
     """Only the test runner shares immutable modules across otherwise independent caches."""
     store = os.getenv("VPHONE_HOST_STORE")
     if not store:
         if not target.exists():
-            make().rename(target)
+            with alone(target):
+                if not target.exists():
+                    make().rename(target)
         return target
     store = Path(store).resolve()
     store.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -291,7 +301,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         "-j", "2", "-enable-batch-mode", "-driver-batch-count", "2", "-Xfrontend", "-function-sections",
     ] if parallel else ["-wmo"]
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
-    from support import Support
+    from support import BUILT_ON, Support
 
     packages = None
     if plan := getattr(args, "packages", None):
@@ -412,7 +422,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
     if host_only == "locate":
         return entries()[0]
     with (cache / "lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        # Apps of a grid compile side by side. What they have in common is locked piece by piece.
+        fcntl.flock(lock, fcntl.LOCK_SH if pooled and not host_only and not hot_host else fcntl.LOCK_EX)
         initial = entries()
         library, target, files, _ = initial
         if [digest for _, digest in files] != [hashlib.sha256(text).hexdigest() for text in texts]:
@@ -453,13 +464,18 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             objects = [library / source.with_suffix(".o").name for source in native]
             if incremental and library.parent != cache:
                 objects[0] = shutil.copyfile(objects[0], tmp / "Batch.o")
-            shared, modules = [], []
-            if support.inputs():
-                name = "support-" + key(fingerprints(support.inputs()), [], library.name)
-                shared = [make_once(cache / name, lambda: support.build(compile_source, flags, clang, library, tmp / "support"))]
-                modules = support.link(shared[0], whole=bool(hot))
-            built = packages.build(compile_source, make_once, flags, library, shared, cache, tmp) if packages else []
+            supports = {}
+            for name, module_files in support.built():
+                names = [supports[other].name for other in BUILT_ON.get(name, ())]
+                place = cache / ("support-" + key(fingerprints(module_files), [name, *names], library.name))
+                supports[name] = make_once(place, lambda: support.build(
+                    name, module_files, compile_source, flags, clang, library, tmp / f"support-{name}", supports))
+            shared = [*supports.values()]
+            modules = support.link(supports, whole=bool(hot))
+            built = []
             if packages:
+                needed = [supports[name] for name, _ in packages.support.built()]
+                built = packages.build(compile_source, make_once, flags, library, needed, cache, tmp)
                 modules = [*packages.link(built, whole=bool(hot)), *modules]
             if hot:
                 includes = [library / "include", *shared, *built]
@@ -485,7 +501,9 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
                 work.rename(previous)
             if support:
                 support.install(tmp)
-            tmp.rename(target)
+            with alone(target):
+                if not target.exists():
+                    tmp.rename(target)
         return target / "app", "built"
 
 

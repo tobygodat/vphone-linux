@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -155,6 +156,52 @@ class WithoutTheLibraryTests(unittest.TestCase):
         self.assertIn("Two can't use the shared library", self.said.getvalue())
 
 
+class OneByOneTests(unittest.TestCase):
+    """Apps come alive as soon as they are built."""
+
+    def test_a_small_app_does_not_wait_for_a_large_one(self):
+        for builds in (1, 2):
+            with self.subTest(builds), tempfile.TemporaryDirectory() as folder:
+                sources = [Path(folder, name) for name in ("Large.swift", "Broken.swift", "Small.swift")]
+                for source, size in zip(sources, (900, 500, 100), strict=True):
+                    source.write_text("/" * size)
+                live, seen = threading.Event(), []
+
+                def build(options, run, *, portable, pooled):
+                    name = options.sources[0].stem
+                    if name == "Broken":
+                        raise ValueError("Broken.swift:1:1: error: slashes")
+                    if name == "Large":
+                        self.assertTrue(live.wait(10))
+                    return options.sources[0]
+
+                def ready(app):
+                    seen.append((app.name, bool(app.path), bool(app.error)))
+                    if app.name == "Small":
+                        live.set()
+
+                with (mock.patch.object(sys, "path", [str(HERE.parent / "tools"), *sys.path]), mock.patch("vphone_swift.build", build),
+                      mock.patch.object(grid, "side_by_side", return_value=builds), contextlib.redirect_stderr(io.StringIO())):
+                    apps = grid.build_apps(grid.options(list(map(str, sources))), pooled=True, ready=ready)
+                self.assertEqual([app.name for app in apps], ["Large", "Broken", "Small"])
+                self.assertEqual(sorted(seen), [("Broken", False, True), ("Large", True, False), ("Small", True, False)])
+                self.assertLess(seen.index(("Small", True, False)), seen.index(("Large", True, False)))
+
+    def test_nothing_runs_in_an_app_that_is_still_being_built(self):
+        apps = [grid.App(1, "Late")]
+        live = grid.Grid(apps, 1, 10, {})
+        session = live.sessions[1]
+        self.assertEqual(session.state, "building")
+        self.assertIn("still being built", live.compare([["tap", "Add"]]))
+        self.assertIn("not running", session.step(0, ["tap", "Add"], False))
+        session.stop()
+        self.assertEqual(session.state, "building")
+        apps[0].error = "Late.swift: no such type"
+        session.start()
+        self.assertEqual((session.state, session.error), ("failed", "Late.swift: no such type"))
+        live.close()
+
+
 @unittest.skipUnless(shutil.which("swiftc") and platform.machine() in ("x86_64", "aarch64"), "needs Linux x86-64 or Arm64 Swift")
 class GridTests(unittest.TestCase):
     @classmethod
@@ -213,7 +260,7 @@ class GridTests(unittest.TestCase):
     def settled(self):
         def ready():
             rows = self.request("/sessions")
-            return rows if all(row["state"] != "starting" for row in rows) else None
+            return rows if all(row["state"] not in ("building", "starting") for row in rows) else None
         return self.until(ready)
 
     def step(self, number, *step, revision=1, status=200):
