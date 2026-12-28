@@ -13,7 +13,7 @@ KINDS = {
     "linear": {"stops", "from", "to"}, "radial": {"stops", "center", "radii"},
     "elliptical": {"stops", "center", "radii"}, "angular": {"stops", "center", "angles"},
 }
-DETAILS = {"shape", "radius", "corners", "cornerSize", "inset", "trim", "stroke", "even", "path", "outer"}
+DETAILS = {"shape", "radius", "corners", "cornerSize", "inset", "trim", "stroke", "even", "path", "outer", "made"}
 MARKS = {"M": 2, "L": 2, "Q": 4, "C": 6, "Z": 0}
 
 
@@ -320,6 +320,8 @@ def valid_detail(key, value):
         return reals(value, 4)
     if key == "cornerSize":
         return reals(value, 2)
+    if key == "made":
+        return reals(value, 2, 0)
     if key == "inset":
         return real(value)
     if key == "trim":

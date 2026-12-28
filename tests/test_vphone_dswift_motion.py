@@ -498,7 +498,7 @@ class OwnShapes(unittest.TestCase):
             def widths(name, picture):
                 """How far the top edge of each wedge goes, in the order of the screen."""
                 paths = [path.get("d") for path in ElementTree.parse(folders[name] / picture).iter("{http://www.w3.org/2000/svg}path")]
-                corners = [[float(number) for number in re.findall(r"-?\d+(?:\.\d+)?", path)] for path in paths if path.count("L") == 2]
+                corners = [[float(number) for number in re.findall(r"-?\d+(?:\.\d+)?", path)] for path in paths if path.count("L") == 3]
                 return sorted(round(numbers[2] - numbers[0], 1) for numbers in corners)
 
             # The first one also gets wider, from 100 to 200, so halfway it goes to 0.6 of 150.

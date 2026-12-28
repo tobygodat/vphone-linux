@@ -82,7 +82,10 @@ private struct DrawnShape<Content: Shape>: View, Animatable {
         let look = PathLook(shape, edits)
         return Group { tree in
             tree.placed { place in
-                var node = Node(kind: "fill", shape: look.path(in: CGRect(origin: .zero, size: place.size)).outline, ordered: true)
+                var outline = look.path(in: CGRect(origin: .zero, size: place.size)).outline
+                // While the size of the view moves, motion.py stretches the path from this one.
+                outline.detail += ",\"made\":[\(Double(place.size.width)),\(Double(place.size.height))]"
+                var node = Node(kind: "fill", shape: outline, ordered: true)
                 change(&node)
                 return Group([node])
             } in: { inside in
