@@ -232,6 +232,7 @@ def models(text, texts):
 
 def symbols(text):
     """Extend the generated asset names to the places that this engine reads them from."""
+    text = text.partition("#if canImport(UIKit)\n")[0]
     text = re.sub(r'(Resource)\(name: ("(?:[^"\\]|\\.)*")\)', r"\1(name: \2, bundle: .main)", text)
     parts = [text, "import UIKit\n"]
     for resource, owner, kind, value in (
