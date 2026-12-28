@@ -795,6 +795,8 @@ For `AsyncImage`, give the HTTP or HTTPS URL a local PNG answer, for example `"G
 
 Before each check, the engine finishes animations, such as a navigation push, and work that is ready to run, such as `.task` or a detached task, for up to 2 seconds. A screen that another one covers gets `onDisappear`, and its `.task` is cancelled until it shows again. Timers move only during an `eventually` step. An app that needs a timer to run between two taps can't be checked past that point.
 
+If the app changes `@State` on a background thread, the web engine stores the value, schedules a redraw on the main queue and reports the change under `warnings`. This also applies to a binding made with `$` from that state. It doesn't make a read followed by a write atomic or protect an object held in the state.
+
 ### Differences between the engines
 
 The web engine's window is 402 by 874 points. The safe area leaves 62 points at the top and 34 at the bottom, as in the iPhone recordings. For the previous layout, run `VPHONE_WINDOW=390x844,0,0 ./vphone swift --demo --engine web` (width × height, top, bottom).
