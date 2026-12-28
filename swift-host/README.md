@@ -783,7 +783,7 @@ Pass `--dark` to start a run, `explore` or the preview in dark mode. A check can
 - `.colorScheme` and `.environment(\.colorScheme, .dark)` change what the views inside read and how they are drawn. The inner one wins.
 - Named colors, [`UIColor`s](UIKIT.md), catalog colors and images, controls, lists and materials all have a dark look, in Phone layout. The default layout draws everything in light mode.
 
-What views read matches [Apple's recordings](conformance/README.md). So do the shades of colors, label levels, list rows, bordered buttons and separators. The dark shades of sheets, alerts, text fields, materials and a switch that is off are estimates.
+What views read matches [Apple's recordings](conformance/README.md). So do the shades of colors, label levels, list rows, bordered buttons and separators. In Phone layout the colors of alerts, dialogs, sheets and switches that are off come from light and dark recordings. Panels use fixed colors rather than glass that changes with the view behind it. The dark shades of text fields and materials are estimates.
 
 `.font(.system(size: 19, weight: .semibold))` sets an exact size (1–1024) and weight. A text style alone uses each layout's own size for it. `Font.custom` draws in a [font file that the app ships](RESOURCES.md#fonts). The rounded design is drawn only if your browser has a rounded system font.
 
@@ -878,6 +878,8 @@ For `AsyncImage`, give the HTTP or HTTPS URL a local PNG answer, for example `"G
 **Check `lenient` in the report.** A step is listed there if it passed only because the text was drawn but missing from the accessibility tree, or because `tap` pressed the middle of an element that isn't a control. Such a pass doesn't show that a person using VoiceOver could do the same.
 
 Before each check, the engine finishes animations, such as a navigation push, and work that is ready to run, such as `.task` or a detached task, for up to 2 seconds. A screen that another one covers gets `onDisappear`, and its `.task` is cancelled until it shows again. Timers move only during an `eventually` step. An app that needs a timer to run between two taps can't be checked past that point.
+
+If the app changes `@State` on a background thread, the web engine stores the value, schedules a redraw on the main queue and reports the change under `warnings`. This also applies to a binding made with `$` from that state. It doesn't make a read followed by a write atomic or protect an object held in the state.
 
 ### Differences between the engines
 
