@@ -123,7 +123,7 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(result["scenarios"], 4)
         self.assertEqual(len({s.split()[0] for s in self.ledger.read_text().splitlines()}), 6)
 
-    @unittest.skipUnless(platform.machine() == "x86_64", "packing needs x86-64 Linux")
+    @unittest.skipUnless(platform.machine() in ("x86_64", "aarch64"), "packing needs x86-64 or Arm64 Linux")
     def test_offline_record_and_replay(self):
         self.run_lines([*SWIFT, "--demo", "--pack", "app.tar.xz", "--json"], b"", 0)
         subprocess.run(["tar", "xf", "app.tar.xz"], cwd=self.work, check=True)

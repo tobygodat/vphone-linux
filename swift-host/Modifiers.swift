@@ -17,7 +17,7 @@ public struct ModifiedViewContent: View, Primitive {
 /// A modifier is a view of its own, so its @State stays while it is applied.
 struct Modified<Modifier: ViewModifier>: View {
     let content: Group
-    let modifier: Modifier
+    var modifier: Modifier
     var body: Group { modifier.body(content: ModifiedViewContent(body: content)).group }
 }
 
