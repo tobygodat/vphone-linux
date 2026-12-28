@@ -119,14 +119,14 @@ class Pickers(unittest.TestCase):
         for style in ("segmented", "inline", "wheel", "menu", "navigationLink"):
             for around in ("VStack", "NavigationStack { Form"):
                 with self.subTest(style=style, around=around):
+                    if style == "navigationLink" and around == "VStack": continue
                     text = source(style, around) + ("}" if "Form" in around else "")
                     closed = style in ("menu", "navigationLink")
-                    if closed and style == "navigationLink" and around == "VStack": continue
                     steps = [["tap", "Look"]] * closed + [["tap", "Dark"], ["expect", "Uses Dark"]] + [["value", "Look", "Dark"]] * closed
                     _, trees = self.exercise(text, steps)
                     open_tree = json.dumps(trees[1] if closed else trees[0])
                     self.assertEqual("moon" in open_tree, style != "segmented")
-                    if closed: self.assertNotIn("moon", json.dumps(trees[len(steps)]))
+                    if closed: self.assertNotIn("moon", json.dumps(trees[2]))
 
 if __name__ == "__main__":
     unittest.main()
