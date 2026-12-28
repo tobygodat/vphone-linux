@@ -223,7 +223,7 @@ extension Node {
     /// How often the current screen was placed.
     private var passes = 0
     private(set) var isDue = false
-    private(set) var left: Set<[Identity]> = []
+    private var left: Set<[Identity]> = []
     private(set) var isLazyStack = false
 
     static func of(_ tree: ViewTree) -> Windows {
@@ -250,6 +250,18 @@ extension Node {
         let rows = Rows(average)
         known[path] = rows
         return rows
+    }
+
+    /// Rows that scroll out of view are gone before the new ones are built.
+    func leave(_ tree: ViewTree) {
+        if left.isEmpty { return }
+        let gone = tree.shown.filter { left.contains($0.place) }
+        if gone.isEmpty { return }
+        tree.shown.removeAll { left.contains($0.place) }
+        let isInBody = Host.buildingBody
+        Host.buildingBody = false
+        for view in gone { view.report.disappear?() }
+        Host.buildingBody = isInBody
     }
 
     var place: Double? { scrolls.max(by: { $0.area < $1.area })?.place }
