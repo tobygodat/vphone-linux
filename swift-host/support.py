@@ -12,18 +12,19 @@ NEEDS = {
     "VPhoneAssets": re.compile(r"\b(?:Color|Image)\(\s*(?:decorative\s*:|(?!\w+\s*:)[^\s)])|\b(?:Color|Image)Resource\b"),
     "VPhoneStrings": re.compile(r"\bLocalizedString(?:Key|Resource)\b|\bLocalizationValue\b|\bString\(\s*localized\s*:"),
     "VPhoneStorage": re.compile(r"\bAppStorage\b"),
+    "VPhoneRelativeDates": re.compile(r"\bRelativeDateTimeFormatter\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
     ),
     "Foundation": re.compile(r"\bBundle\b|\bNSLocalizedString\b"),
     "CoreGraphics": re.compile(r"\bimport\s+(?:\w+\s+)?CoreGraphics\b"),
-    "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b)[A-Z]\w+"
+    "UIKit": re.compile(r"\bimport\s+(?:\w+\s+)?UIKit\b|\bUI(?!KeyboardType\b|TextAutocapitalizationType\b|TextContentType\b)[A-Z]\w+"
                         r"|\bui(?:Color|Image)\s*:|\b[cC][gG]Color\b|\bColor\(\s*\."),
 }
 # What a module needs, and its source files if they are not one file in support/.
 BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets")}
-SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift",
+SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift"}
 

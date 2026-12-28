@@ -226,6 +226,43 @@ class Redraws(unittest.TestCase):
         for (name, (_, bodies)), log in zip(steps.items(), logs, strict=True):
             self.assertEqual(log, first + bodies, name)
 
+    def test_views_that_store_protocol_values_draw_and_update(self):
+        source = """import SwiftUI
+            protocol Service { var name: String { get } }
+            protocol Store: AnyObject { var name: String { get } }
+            protocol Source<Item> { associatedtype Item; var name: String { get } }
+            struct Real: Service, Source { typealias Item = Int; let name: String; var padding = (0, 0, 0, 0) }
+            final class Kept: Store { let name = "kept" }
+            struct Holder { let service: any Service }
+            struct Leaf: View {
+                let service: any Service
+                let held: Holder
+                let store: any Store
+                let source: any Source<Int>
+                let value: Any
+                let places = (Locale(identifier: "en_US"), Calendar(identifier: .gregorian), TimeZone(identifier: "UTC"))
+                @State private var taps = 0
+                var body: some View {
+                    Text("\\(service.name) \\(held.service.name) \\(store.name) \\(source.name) \\(value) \\(places.0.identifier)")
+                    Button("Tap \\(taps)") { taps += 1 }
+                }
+            }
+            struct Root: View {
+                @State private var turn = 1
+                private let store = Kept()
+                var body: some View {
+                    VStack {
+                        Leaf(service: Real(name: "a\\(turn)"), held: Holder(service: Real(name: "b\\(turn)")), store: store,
+                             source: Real(name: "c\\(turn)"), value: turn)
+                        Button("Next") { turn += 1 }
+                    }
+                }
+            }
+        """
+        self.run_app(source, "Root", {"check": [
+            ["expect", "a1 b1 kept c1 1 en_US"], ["tap", "Tap 0"], ["expect", "Tap 1"],
+            ["tap", "Next"], ["expect", "a2 b2 kept c2 2 en_US"], ["tap", "Next"], ["expect", "a3 b3 kept c3 3 en_US"], ["expect", "Tap 1"]]})
+
     def test_state_runs_the_view_that_declares_it_as_apple_recorded(self):
         first = ["Owner", "Custom", "Once"]
         steps = {

@@ -14,7 +14,7 @@ public struct EnvironmentValues {
     enum BuiltIn {
         case isEnabled, colorScheme, colorSchemeContrast, font, lineLimit, locale, calendar, timeZone, layoutDirection
         case horizontalSizeClass, verticalSizeClass, scenePhase, dynamicTypeSize, displayScale, editMode, openURL
-        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, redaction, search, searchBar, hidesLabels
+        case reduceMotion, reduceTransparency, voiceOver, differentiateWithoutColor, presentation, buttonMaker, menu, toggleMaker, redaction, search, searchBar, hidesLabels
         case pickerStyle, tabViewStyle, pageDots, pageBackground
     }
 
@@ -78,6 +78,10 @@ public struct EnvironmentValues {
     var close: Close? {
         get { self[.presentation, default: nil] }
         set { self[.presentation, default: nil] = newValue }
+    }
+    var toggleMaker: ToggleMaker? {
+        get { self[.toggleMaker, default: nil] }
+        set { self[.toggleMaker, default: nil] = newValue }
     }
     var buttonMaker: ButtonMaker? {
         get { self[.buttonMaker, default: nil] }
@@ -156,6 +160,12 @@ extension Group {
             }
         }
     }
+}
+
+/// Builds the toggles below a `.toggleStyle`.
+@MainActor final class ToggleMaker {
+    let make: (Group, Binding<Bool>) -> Group
+    init(_ make: @escaping (Group, Binding<Bool>) -> Group) { self.make = make }
 }
 
 public protocol PreferenceKey {
