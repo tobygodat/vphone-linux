@@ -248,7 +248,12 @@ struct Holding: RowPlacement {
         }
     }
     /// Whether it is a list whose rows are all as long as the ones not seen yet count.
-    var hasEqualRows: Bool { isList && spots.allSatisfy { abs($0.end - $0.start - ListBox.row) < 0.01 } }
+    @MainActor var hasEqualRows: Bool {
+        func isUsual(_ length: Double) -> Bool { abs(length - ListBox.row) < 0.01 }
+        return isList && spots.allSatisfy { spot in
+            if case .run(let run) = spot.content { run.offsets.allSatisfy { isUsual(run.rows.length(at: $0)) } } else { isUsual(spot.end - spot.start) }
+        }
+    }
     func shows(_ spot: Spot, from first: Double? = nil) -> Bool {
         Self.shows(first ?? spot.start, spot.end, in: (start, end))
     }
@@ -433,7 +438,7 @@ extension Node {
         passes += 1
         guard !isMissing, !isNested else {
             // Later passes and rows of other lengths could still bring a row back.
-            if passes == 1, !isNested, hiding.values.allSatisfy(\.hasEqualRows) {
+            if passes == 1, !isNested, hiding.values.allSatisfy({ $0.hasEqualRows }) {
                 var (hidden, kept): (Set<[Identity]>, Set<[Identity]>) = ([], [])
                 _ = Self.prune(nodes, hiding, &hidden, &kept)
                 left = hidden.subtracting(kept)
