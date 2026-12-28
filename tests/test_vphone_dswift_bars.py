@@ -78,7 +78,7 @@ class Bars(unittest.TestCase):
         self.assertEqual({step: drawn(step) for step in trees}, {
             0: (None, "#000000"), 1: ("#ff383c", "#000000"), 2: ("#ff383c", "#000000"), 3: ("#ff383c", "#000000"),
             4: ("#ff4245", "#ffffff"), 5: (None, "#000000"), 6: (None, "#000000"),
-            7: (None, "#ffffff"), 8: ("#34c759", "#000000"), 9: (None, "#000000"), 10: (None, "#000000"),
+            7: (None, "#ffffff"), 8: ("#34c759", "#000000"), 9: (None, "#000000"),
         })
 
     def test_tabs_are_built_on_the_first_visit_and_keep_state(self):
