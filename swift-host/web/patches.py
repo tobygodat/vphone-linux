@@ -20,9 +20,11 @@ COMBINE = "Packages/WebGraphics/Sources/WebCombine"
 # Our files, and the engine folders they join.
 FILES = {
     "Appearance.swift": "Sources/SwiftUIWebCore/Runtime",
+    "BarColors.swift": "Sources/SwiftUIWebCore/Runtime",
     "Bridge.swift": COMBINE,
     "Composition.swift": "Sources/AVFoundation",
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
+    "Images.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
     "Layers.swift": f"{UIKIT}/UIKitWebCore/Layers",
     "Links.swift": "Sources/LinkPresentation",
     "Map.swift": "Sources/MapKit",
@@ -273,6 +275,43 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
      """\
         let width = VphoneText.width(text, family: font.family, size: font.size, weight: font.weight.value, italic: font.italic, tabular: font.tabularDigits)
 """),
+    ("Sources/SwiftUIWebUIKit/Bridging.swift", "        } else {\n            image = uiImage.isSystemSymbol ?",
+     """\
+        } else if uiImage.name.hasPrefix("data:image/png;base64,"), uiImage.scale.isFinite, uiImage.scale > 0,
+                  let data = uiImage.data, let info = _ImageFileInfo(data.prefix(24)) {
+            let pixels = CGSize(width: info.pixelWidth, height: info.pixelHeight)
+            image = Image(source: .url(uiImage.name, pixelSize: pixels, scale: uiImage.scale), label: nil)
+        } else {
+            image = uiImage.isSystemSymbol ?"""),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", "    private func surface(for file: String) -> OpaquePointer? {",
+     """\
+    public func loadPNG(_ data: Data, for url: String) -> CGSize? {
+        guard let image = surface(for: url, data: data) else { return nil }
+        return CGSize(width: Int(cairo_image_surface_get_width(image)), height: Int(cairo_image_surface_get_height(image)))
+    }
+
+    private func surface(for file: String, data: Data? = nil) -> OpaquePointer? {"""),
+    ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", """\
+        let path: String
+        if file.hasPrefix("/") {
+            path = file
+        } else if let base = assetBase {
+            path = base.appendingPathComponent(file).path
+        } else {
+            path = file
+        }
+        let surface = cairo_image_surface_create_from_png(path)""",
+     """\
+        let surface: OpaquePointer?
+        let prefix = "data:image/png;base64,"
+        if let data {
+            surface = pngSurface(data)
+        } else if file.hasPrefix(prefix) {
+            surface = Data(base64Encoded: String(file.dropFirst(prefix.count))).flatMap(pngSurface)
+        } else {
+            let path = file.hasPrefix("/") ? file : (assetBase?.appendingPathComponent(file).path ?? file)
+            surface = cairo_image_surface_create_from_png(path)
+        }"""),
     ("Packages/WebGraphics/Sources/WebGraphicsCairo/CairoPainter.swift", "    private func end(_ group: Group, _ context: OpaquePointer) {\n",
      """\
     private static func shadowMask(_ pattern: OpaquePointer, radius: CGFloat) -> OpaquePointer? {
@@ -734,6 +773,46 @@ perform action: @escaping (K.Value) -> Void) -> some View where K.Value: Equatab
     ("Sources/SwiftUIWebCore/API/Preferences.swift", "        modifier(_PreferenceActionModifier<K>(action: action))\n",
      "        return modifier(_PreferenceActionModifier<K>(action: { action($0) }))\n"),
     ("@/UIKitWebCore/App/UIAppearance.swift", "@MainActor @dynamicMemberLookup\n", "@preconcurrency @MainActor @dynamicMemberLookup\n"),
+    ("@/UIKitWebCore/App/UIAppearance.swift", "    func recordedValue(for type:", "    @_spi(Vphone) public func recordedValue(for type:"),
+    ("@/UIKitWebCore/Containers/UITabBarController.swift", "    open var tintColor2: UIColor?",
+     "    open var tintColor2: UIColor?\n    open var barTintColor: UIColor?"),
+    ("Package.swift", 'dependencies: ["BackgroundTasksHost", "CoreTransferable",',
+     'dependencies: ["BackgroundTasksHost", "CoreTransferable", .product(name: "UIKitWebCore", package: "UIKitWeb"),'),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "            item.environment = environment",
+     """\
+            var colors = environment
+            if case .stack = owner, item.placement.isInIOSNavigationBar, item.placement.iOSGroup != .principal,
+               colors.foregroundColor == nil, let tint = BarColors.tint {
+                colors.foregroundColor = colors._tint ?? tint
+            }
+            item.environment = colors"""),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "func toolbarBackground(for bar: ToolbarPlacement)",
+     "func toolbarBackground(for bar: ToolbarPlacement, in scope: ViewNode? = nil)"),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "            guard source.modifier.bars.contains(where:",
+     """\
+            if let scope, let node = source.node, !node._vphoneIsInside(scope), !scope._vphoneIsInside(node) { continue }
+            guard source.modifier.bars.contains(where:"""),
+    ("Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift", "        return (style, visibility)",
+     """\
+        if style == nil, visibility != .hidden { style = BarColors.background(bar) }
+        return (style, visibility)"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "runtime.toolbarBackground(for: .navigationBar)",
+     "runtime.toolbarBackground(for: .navigationBar, in: self)"),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift",
+     "        let band = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bar.height)",
+     """\
+        let top = min(safeAreaExtension.top, runtime.safeAreaInsets.top)
+        let band = CGRect(x: bounds.minX, y: bounds.minY - top, width: bounds.width, height: bar.height + top)"""),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "let color = (environment.foregroundColor ?? .primary).resolve",
+     "let color = (BarColors.title(large: bar.showsLargeTitle) ?? environment.foregroundColor ?? .primary).resolve"),
+    ("Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift", "let tint = (environment.isEnabled ? Color.accentColor.resolve",
+     "let tint = (environment.isEnabled ? (environment._tint ?? BarColors.tint ?? Color.accentColor).resolve"),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "        let background = runtime.toolbarBackground(for: .tabBar)",
+     """\
+        let selected = selectedIndex.flatMap { tabs.indices.contains($0) ? tabs[$0].node : nil }
+        let background = runtime.toolbarBackground(for: .tabBar, in: selected)"""),
+    ("Sources/SwiftUIWebCore/Runtime/TabViewNodes.swift", "selected ? (environment._tint ?? .accentColor) : .primary",
+     "selected ? (environment._tint ?? BarColors.selected ?? .accentColor) : (BarColors.unselected ?? .primary)"),
     ("@/UIKitWebCore/Views/UIResponder.swift", """\
 open class UIResponderBase {
     public init() {}
