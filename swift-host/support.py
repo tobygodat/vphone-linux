@@ -14,6 +14,8 @@ NEEDS = {
     "VPhoneStorage": re.compile(r"\bAppStorage\b"),
     "VPhoneRelativeDates": re.compile(r"\bRelativeDateTimeFormatter\b"),
     "VPhoneDurations": re.compile(r"\bDateComponentsFormatter\b"),
+    "VPhoneMeasurements": re.compile(r"\bMeasurement(?:Formatter)?\b"),
+    "VPhoneFiles": re.compile(r"\bNSFile(?:Coordinator|Presenter|AccessIntent)\b|\bkCFBundle(?:Name|Identifier|Version|Executable)Key\b"),
     "FoundationNetworking": re.compile(
         r"\b(?:URLSession\w*|URLRequest|URLResponse|HTTPURLResponse|CachedURLResponse|URLCache|URLProtocol\w*"
         r"|URLCredential\w*|URLProtectionSpace|URLAuthenticationChallenge\w*|HTTPCookie\w*|NSURLRequest|NSMutableURLRequest)\b"
@@ -45,6 +47,10 @@ NEEDS = {
     "WebKit": re.compile(r"\bimport\s+(?:\w+\s+)?WebKit\b"),
     "UserNotifications": re.compile(r"\bimport\s+(?:\w+\s+)?UserNotifications\b"),
     "LocalAuthentication": re.compile(r"\bimport\s+(?:\w+\s+)?LocalAuthentication\b"),
+    "HealthKit": re.compile(r"\bimport\s+(?:\w+\s+)?HealthKit\b"),
+    "UniformTypeIdentifiers": re.compile(r"\bimport\s+(?:\w+\s+)?UniformTypeIdentifiers\b"),
+    "MobileCoreServices": re.compile(r"\bimport\s+(?:\w+\s+)?MobileCoreServices\b"),
+    "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
 }
 PICTURES = ("VPhoneRemoteImages", "UIKit", "CoreGraphics", "VPhoneAssets", "FoundationNetworking")
 # What a module needs, and its source files if they are not one file in support/.
@@ -53,12 +59,14 @@ BUILT_ON = {"VPhoneNetworking": ("FoundationNetworking",), "VPhoneAsyncImage": (
             "Lottie": ("UIKit", "CoreGraphics", "VPhoneAssets"), "PhotosUI": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "MapKit": ("CoreLocation", "UIKit", "CoreGraphics", "VPhoneAssets"), "CoreLocationUI": ("CoreLocation",),
+            "HealthKit": ("CoreLocation",),
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "Speech": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "WebKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets")}
 SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*Strings.swift", "VPhoneStorage": "support/Storage.swift", "VPhoneRelativeDates": "support/RelativeDates.swift", "VPhoneDurations": "support/Durations.swift",
+           "VPhoneMeasurements": "support/Measurements.swift", "VPhoneFiles": "support/FileCoordination.swift",
            "FoundationNetworking": "support/Offline.c", "VPhoneResponses": "support/Responses.swift",
            "CoreData": "CoreData/*.swift", "CoreGraphics": "CoreGraphics/*.swift", "UIKit": "UIKit/*.swift", "VPhoneAsyncImage": "support/AsyncImage.swift", "VPhoneNetworking": "support/Networking.swift",
            "VPhoneRemoteImages": "frameworks/RemoteImages/*.swift", "Kingfisher": "frameworks/Kingfisher/*.swift",
@@ -69,7 +77,15 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "os": "frameworks/os/*.swift", "OSLog": "frameworks/OSLog/*.swift",
            "AVFAudio": "frameworks/AVFAudio/*.swift", "AudioToolbox": "frameworks/AudioToolbox/*.swift", "CoreMedia": "frameworks/CoreMedia/*.swift",
            "AVFoundation": "frameworks/AVFoundation/*.swift", "AVKit": "frameworks/AVKit/*.swift",
-           "Security": "frameworks/Security/*.swift"}
+           "Security": "frameworks/Security/*.swift",
+           "Speech": "frameworks/Speech/*.swift",
+           "WebKit": "frameworks/WebKit/*.swift",
+           "UserNotifications": "frameworks/UserNotifications/*.swift",
+           "LocalAuthentication": "frameworks/LocalAuthentication/*.swift",
+           "HealthKit": "frameworks/HealthKit/*.swift",
+           "UniformTypeIdentifiers": "frameworks/UniformTypeIdentifiers/*.swift",
+           "MobileCoreServices": "frameworks/MobileCoreServices/*.swift",
+           "simd": "frameworks/simd/*.swift"}
 
 # The frameworks that come with iOS.
 APPLE = set("""
