@@ -196,6 +196,28 @@ class SwiftLayout(unittest.TestCase):
         ((name, box), _) = placed(tree)
         self.assertEqual((name, round(box.w)), ("star", 60))
 
+    def test_a_resizable_image_is_an_image(self):
+        """Apps store it, return it as `Image` and change it further, with the same places as in one chain."""
+        (tree,) = self.run_app("""import SwiftUI
+            struct Picture {
+                let name: String
+                @MainActor var image: Image { Image(systemName: name).resizable() }
+            }
+            struct Root: View {
+                let stored: Image = Image(systemName: "star").resizable()
+                var body: some View {
+                    VStack {
+                        stored.frame(width: 60, height: 30)
+                        Picture(name: "bolt").image.resizable().scaledToFit().frame(width: 50)
+                        Picture(name: "moon").image.interpolation(.high).antialiased(true).renderingMode(.template).padding(5).frame(width: 40, height: 40)
+                        Text("end")
+                    }
+                }
+            }
+        """, "Root", [["expect", "end"]])
+        boxes = dict(placed(tree))
+        self.assertEqual((boxes["star"].w, boxes["star"].h, boxes["bolt"].w, boxes["moon"].w, boxes["moon"].h), (60, 30, 50, 30, 30))
+
     def test_rows_start_at_the_top_of_a_fixed_height_list(self):
         (tree,) = self.exercise("""
             VStack(spacing: 0) {

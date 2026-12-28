@@ -473,6 +473,19 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Covered.swift", "--checks", FIXTURE / "covered.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_rounded_borders_leave_button_tappable_and_plain_borders_square(self):
+        with mock.patch.dict(os.environ, {"VPHONE_WINDOW": "402x874,62,34"}):
+            report = self.report(FIXTURE / "RoundedBorder.swift", "--checks", FIXTURE / "rounded-border.json")
+        self.assertNotIn("lenient_steps", report)
+        picture = Path(report["output"], "0001/000.svg").read_text()
+        strokes = re.findall(r'<path fill="none" stroke-width="([^"]+)"[^>]* d="([^"]+)"', picture)
+        self.assertEqual([width for width, _ in strokes], ["4", "1", "4"])
+        for (width, path), rounded in zip(strokes, (True, True, False)):
+            self.assertEqual(" C " in path, rounded)
+            xs = [float(n) for n in re.findall(r"[\d.]+", path)][::2]
+            inset = float(width) / 2
+            self.assertEqual((min(xs), max(xs)), (141 + inset, 261 - inset))
+
     def test_material_tints_the_backdrop_once_in_each_appearance(self):
         report = self.report(FIXTURE / "MaterialPanel.swift", "--checks", FIXTURE / "material-panel.json")
         self.assertNotIn("lenient_steps", report)
@@ -483,6 +496,13 @@ class RealEngine(WebEngine):
                 self.assertIn('fill="rgb(0%, 20%, 40%)"', svg)
                 self.assertEqual(svg.count(f'fill="rgb({tint}, {tint}, {tint})" fill-opacity="0.55"'), 1)
                 self.assertNotIn('fill="rgb(100%, 100%, 100%)" fill-opacity="0.6"', svg)
+
+    def test_swiftdata_reopens_on_disk_but_not_in_another_scenario(self):
+        report = self.report(FIXTURE / "SavedStore.swift", "--checks", FIXTURE / "saved-store.json")
+        self.assertNotIn("lenient_steps", report)
+        for result in report["results"]:
+            store, = Path(report["output"], result["directory"]).glob("*.store")
+            self.assertIn("Orchards", store.read_text())
 
     def test_state_read_in_the_app_body(self):
         report = self.report(FIXTURE / "AppState.swift", "--checks", FIXTURE / "app-state.json")
@@ -501,6 +521,10 @@ class RealEngine(WebEngine):
         report = self.report(FIXTURE / "Gaps.swift", "--checks", FIXTURE / "gaps.json")
         self.assertNotIn("lenient_steps", report)
 
+    def test_os_log_renders_collections_and_numbers(self):
+        report = self.report(FIXTURE / "LogValues.swift", "--checks", FIXTURE / "log-values.json")
+        self.assertNotIn("lenient_steps", report)
+
     def test_unavailable_map_keeps_its_annotations(self):
         report = self.report(FIXTURE / "OfflineMap.swift", "--checks", FIXTURE / "offline-map.json")
         self.assertNotIn("lenient_steps", report)
@@ -509,6 +533,11 @@ class RealEngine(WebEngine):
         self.assertEqual([len(items) for items in labels], [1, 1])
         marker = next(item for item in frames[-1]["tree"] if item["title"] == "Trailhead")
         self.assertGreater(marker["rect"][1] - labels[-1][0]["rect"][1], 40)
+
+    def test_view_controllers_can_be_camera_delegates(self):
+        report = self.report(FIXTURE / "CameraDelegate.swift", "--checks", FIXTURE / "camera-delegate.json")
+        self.assertIn("AVCaptureDevice.requestAccess: there is no camera or microphone", report["reached"])
+        self.assertNotIn("lenient_steps", report)
 
     def test_layers_draw_themselves_and_animate_their_own_properties(self):
         report = self.report(FIXTURE / "Layers.swift", "--checks", FIXTURE / "layers.json")
@@ -522,10 +551,21 @@ class RealEngine(WebEngine):
         self.assertCountEqual(masks, [("100", "100"), ("300", "160"), ("140", "140")])
         self.assertIn('xlink:href="#glyph-', svg)
 
+    def test_nearby_advertising_finds_no_peers_and_sending_fails(self):
+        report = self.report(FIXTURE / "Peers.swift", "--checks", FIXTURE / "peers.json")
+        self.assertIn("MultipeerConnectivity", report["stand_ins"])
+        self.assertIn("MCNearbyServiceAdvertiser: there are no nearby peers", report["reached"])
+        self.assertIn("MCSession.send: there are no nearby peers", report["reached"])
+        self.assertNotIn("lenient_steps", report)
+
     def test_silent_speech_and_link_cards(self):
         report = self.report(FIXTURE / "Speech.swift", "--checks", FIXTURE / "speech.json")
         self.assertNotIn("lenient_steps", report)
         self.assertEqual(sorted(line.split(":")[0] for line in report["reached"]), ["AVSpeechSynthesizer", "LPLinkView"])
+
+    def test_predicate_format_arguments_and_blocks_without_core_data(self):
+        report = self.report(FIXTURE / "Validation.swift", "--checks", FIXTURE / "validation.json")
+        self.assertNotIn("lenient_steps", report)
 
     def test_fetch_requests_follow_only_their_own_results(self):
         report = self.report(FIXTURE / "Fetches.swift", "--checks", FIXTURE / "fetches.json")
@@ -654,6 +694,12 @@ class RealEngine(WebEngine):
                 self.assertGreater(top, 778)
                 self.assertLessEqual(top + height, 840)
 
+    def test_local_reads_and_unsupported_uploads(self):
+        report = self.report(FIXTURE / "LocalFiles.swift", "--checks", FIXTURE / "local-files.json")
+        self.assertIn("MeasurementFormatter: units have English short names and are never converted", report["reached"])
+        self.assertIn("NSFileCoordinator: local reads only, no upload archives", report["reached"])
+        self.assertNotIn("lenient_steps", report)
+
     def test_labels_of_several_views_are_one_row(self):
         checks = self.work / "labels.json"
         checks.write_text(json.dumps({"a": [["expect", "sec"], ["expect", "1,234.5 Hz"]]}))
@@ -666,6 +712,15 @@ class RealEngine(WebEngine):
         self.assertIn("Plain left Plain right", rects)
         self.assertIn("Out left Out right", rects)
         self.assertEqual(rects["In left"][1], rects["In right"][1])
+
+    def test_workouts_keep_their_values_but_health_queries_return_unavailable(self):
+        report = self.report(FIXTURE / "HealthQueries.swift", "--checks", FIXTURE / "health-queries.json")
+        self.assertIn("HealthKit", report["stand_ins"])
+        for call in ("HKHealthStore.execute", "HKHealthStore.statusForAuthorizationRequest",
+                     "HKHealthStore.enableBackgroundDelivery", "HKWorkoutRouteBuilder.insertRouteData",
+                     "HKWorkoutRouteBuilder.finishRoute"):
+            self.assertIn(f"{call}: there is no health data", report["reached"])
+        self.assertNotIn("lenient_steps", report)
 
     def test_stand_ins_say_when_they_are_used(self):
         report = self.report(FIXTURE / "StandIns.swift", "--checks", FIXTURE / "stand-ins.json")
@@ -680,6 +735,12 @@ class RealEngine(WebEngine):
         log = Path(report["output"], "0001/app.log").read_text()
         self.assertIn("vphone: NWPathMonitor", log)
         self.assertIn("vphone: mail is not available", log)
+
+    def test_bluetooth_reports_unsupported_to_a_late_delegate(self):
+        report = self.report(FIXTURE / "Radio.swift", "--checks", FIXTURE / "radio.json")
+        self.assertIn("CoreBluetooth", report["stand_ins"])
+        self.assertIn("CBCentralManager: Bluetooth is unsupported", report["reached"])
+        self.assertNotIn("lenient_steps", report)
 
     def test_photos_from_local_answers(self):
         from test_vphone_dswift_uikit import png
@@ -704,6 +765,27 @@ class RealEngine(WebEngine):
 
         self.assertEqual(sizes(folder / "000.svg"), [("5", "7")])
         self.assertCountEqual(sizes(folder / "004.svg"), [("5", "7"), ("9", "4")])
+
+    def test_reachability_requires_an_explicit_local_path_and_answers(self):
+        checks, answers = self.work / "checks.json", self.work / "answers.json"
+        answers.write_text(json.dumps({"GET https://feed.example/news": {"text": "Headlines"}}))
+        app = FIXTURE / "LocalPath.swift"
+
+        def check(expect, *args):
+            checks.write_text(json.dumps({"feed": [["expect", expect]]}))
+            return self.report(app, "--checks", checks, *args)
+
+        with mock.patch.dict(os.environ):
+            os.environ.pop("VPHONE_WEB_REACHABILITY", None)
+            check("Offline", "--responses", answers)
+            os.environ["VPHONE_WEB_REACHABILITY"] = "local"
+            check("Offline")
+            report = check("Headlines", "--responses", answers)
+            for call in ("SCNetworkReachability", "NWPathMonitor"):
+                self.assertIn(f"{call}: simulated path to local replies only", report["reached"])
+            answers.write_text(json.dumps({"GET https://feed.example/other": {"text": "Other"}}))
+            missing = check("No stories", "--responses", answers)
+            self.assertEqual(missing["unanswered"], ["GET https://feed.example/news"])
 
     def test_url_session_uses_the_same_local_answers(self):
         folder = EXAMPLES / "Ferries"

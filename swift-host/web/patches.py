@@ -34,6 +34,7 @@ FILES = {
     "Bridge.swift": COMBINE,
     "Composition.swift": "Sources/AVFoundation",
     "Fonts.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
+    "HealthQueries.swift": "Sources/HealthKit",
     "Images.swift": "Packages/WebGraphics/Sources/WebGraphicsCairo",
     "Layers.swift": f"{UIKIT}/UIKitWebCore/Layers",
     "Links.swift": "Sources/LinkPresentation",
@@ -346,6 +347,14 @@ open class UIVibrancyEffect: UIVisualEffect {"""),
 
 import Foundation
 @MainActor public private(set) var _vphoneBackgroundState = false"""),
+    ("Sources/SwiftUIWebCore/API/PaintModifiers.swift", "        overlay(Rectangle().strokeBorder(content, lineWidth: width))\n",
+     """\
+        overlay(Rectangle().strokeBorder(content, lineWidth: width))
+    }
+
+    nonisolated public func border<S: ShapeStyle>(_ content: S, width: CGFloat = 1, cornerRadius: CGFloat) -> some View {
+        overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(content, lineWidth: width))
+"""),
     ("Sources/SwiftUIWebCore/API/Searchable.swift", "    public static let automatic = SearchFieldPlacement",
      "    package var displayMode: NavigationBarDrawerDisplayMode = .automatic\n    public static let automatic = SearchFieldPlacement"),
     ("Sources/SwiftUIWebCore/API/Searchable.swift", '        SearchFieldPlacement(name: "navigationBarDrawer")',
@@ -848,6 +857,7 @@ open class NSEntityDescription: Hashable, CustomStringConvertible, @unchecked Se
      '.target(name: "LinkPresentation", dependencies: [.product(name: "WebFoundation", package: "WebGraphics"), .product(name: "UIKit", package: "UIKitWeb")],'),
     ("Sources/LinkPresentation/LinkPresentation.swift", "    var _summary: String?\n    public override init() { super.init() }\n",
      "    var _summary: String?\n    public override init() { super.init() }\n    public required init?(coder: NSCoder) {\n        super.init()\n        _read(coder)\n    }\n"),
+    ("Package.swift", '.target(name: "HealthKit", dependencies: [', '.target(name: "HealthKit", dependencies: ["CoreLocation", '),
     # Nothing plays, but a graph of audio nodes knows its connections.
     ("Sources/AVFAudio/AVAudio.swift", "    public init(standardFormatWithSampleRate sampleRate: Double, channels: UInt32) {\n",
      "    public convenience init() { self.init(standardFormatWithSampleRate: 0, channels: 0) }\n\n"
@@ -1084,6 +1094,12 @@ open class UIResponderBase {
     open func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
         fatalError("vphone: \\(type(of: self)) did not handle a change of \\(keyPath ?? "a value")")
     }
+"""),
+    ("@/UIKitWebCore/Views/UIResponder.swift", "extension UIResponderBase: Hashable {\n", """\
+extension UIResponderBase: Hashable, NSObjectProtocol {
+    nonisolated public func `self`() -> Self { self }
+    nonisolated public func isProxy() -> Bool { false }
+    nonisolated public var description: String { String(describing: type(of: self)) }
 """),
     ("@/UIKitWebCore/Controls/UIControl.swift", """\
     #if canImport(ObjectiveC)
