@@ -33,7 +33,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 
 `--engine web` does not have this step. The [Arm guest experiment](../experiments/arm-restore/README.md) does not build UIKit at all.
 
-**Some calls are accepted and ignored.** The command prints them as `Ignored:` and the report lists them under `ignored`. Today these are the keyboard notifications, because the host shows no keyboard.
+**Some calls are accepted and ignored.** The command prints them as `Ignored:` and the report lists them under `ignored`. Today these are the keyboard notifications: the host makes room for a [keyboard](README.md#the-keyboard) but doesn't announce it.
 
 **Other calls reach something that is not there**, such as the camera. The command prints them as `Not real:` with what the app got instead, and the report lists them under `reached`.
 
