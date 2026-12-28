@@ -331,6 +331,23 @@ open class NSManagedObject: _NSManagedObjectRoot, NSFetchRequestResult, _CDKeyVa
         if managedObjectContext?.concurrencyType == .mainQueueConcurrencyType { objectWillChange.send() }
     }
 
+    /// The attributes that the row has other values for than the object had when it was read.
+    func _movedKeys(_ row: _CDRow) -> [String] {
+        entity.attributesByName.values.filter { !$0.isTransient && $0.attributeType != .transformableAttributeType }
+            .map(\.name).filter { !_cdEqual(row[$0], _committed[$0]) }
+    }
+
+    /// The object takes the row's values but keeps its own unsaved changes.
+    func _rebase(on row: _CDRow) {
+        let moved = _movedKeys(row)
+        guard !moved.isEmpty else { return }
+        _willTakeValues()
+        for key in moved {
+            _committed[key] = row[key]
+            if !_changedKeys.contains(key) { _held[key] = row[key] }
+        }
+    }
+
     /// Called after a property changed: the context records the change.
     open func didChangeValue(forKey key: String) {
         guard !_cdApplyingSnapshot else { return }
@@ -700,6 +717,7 @@ public let NSValidationMissingMandatoryPropertyError = 1570
 public let NSValidationRelationshipDeniedDeleteError = 1600
 public let NSManagedObjectValidationError = 1550
 public let NSManagedObjectMergeError = 133020
+public let NSManagedObjectConstraintMergeError = 133021
 public let NSPersistentStoreOpenError = 134080
 public let NSPersistentStoreSaveError = 134030
 public let NSPersistentStoreIncompatibleVersionHashError = 134100
