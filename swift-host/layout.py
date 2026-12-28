@@ -221,8 +221,18 @@ class Label(View):
         if "parts" in node:
             joined, = node["parts"]
             inner = [Builder.surroundings(run, env) for run in joined]
-            runs = [typeset.Run(run["title"], around, draw.type(around)) for run, around in zip(joined, inner) if run["title"]] or runs
+            runs = [self.run(run, around, draw.type(around)) for run, around in zip(joined, inner) if run["title"]] or runs
         self.setting = typeset.Setting(runs, env, lines)
+
+    @staticmethod
+    def run(node, env, font):
+        if not node.get("isSymbol"):
+            return typeset.Run(node["title"], env, font)
+        wide, high = symbol_size(node, env, font)
+        is_file = "file" in node.get("symbol", {})
+        up = high if is_file else high / 2 + icons.DROP * font.size
+        # SymbolRows has a line that is a point higher than its text and its star need at 17 points.
+        return typeset.Run(typeset.MARK, env, font, typeset.Icon(node, wide, up, high - up + (0 if is_file else font.size / 17)))
 
     def measure(self, width, height):
         if self.icon:
@@ -2646,13 +2656,20 @@ class Canvas:
                 color = self.shade("#3c3c434d")
             digits = ' font-variant-numeric="tabular-nums"' if run.env.get("monospacedDigit") else ""
             looks.append((color, f'font-size="{run.font.size:g}" {self.family(run)}{digits}'))
-        spans, marks = [], []
+        spans, marks, pictures = [], [], []
         for index, line in enumerate(lines):
             line = [*line[:-1], (line[-1][0], line[-1][1].rstrip())]
             x = box.x + max(0, box.w - text.width(line)) * side
             y = box.y + index * text.pitch + text.ascent
             for part, characters in line:
                 run = text.runs[part]
+                if run.icon and typeset.MARK in characters:
+                    high = symbol_size(run.icon.node, run.env, run.font)[1] * (text.scale if "symbol" in run.icon.node else 1)
+                    pictures.append((run, Rect(x, y - run.icon.up - run.env.get("baselineOffset", 0), run.icon.width, high)))
+                    x += run.icon.width
+                    characters = characters.replace(typeset.MARK, "")
+                    if not characters:
+                        continue
                 extra = typeset.spacing(run.env)
                 width = min(box.x + box.w - x, text.width([(part, characters)]))
                 base = y - run.env.get("baselineOffset", 0)
@@ -2664,6 +2681,9 @@ class Canvas:
                 x += width
         self.lines.append(f'<text fill="{looks[0][0]}" {looks[0][1]} xml:space="preserve">{"".join(spans)}</text>')
         self.lines += marks
+        with self.aside():
+            for run, place in pictures:
+                self.symbol(run.icon.node, run.env, place)
 
     def bullets(self, view, box):
         """The dots of a secure field as in the SecureDots recording. As many as fit show, and the last ones do."""

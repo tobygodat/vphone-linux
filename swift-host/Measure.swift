@@ -252,7 +252,7 @@ protocol RowPlacement {}
     var cell: Cell?
 
     final func put(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
-        if let id = scene.sought, scene.target == nil, cell.has(id), let scroll = scene.scrolls.last(where: { $0.isPlacing }) {
+        if let id = scene.sought, scene.target == nil, cell.has(id), let scroll = scene.seeker {
             let own = size(width, height)
             scene.target = (scroll, Box(x: x, y: y, width: own.width, height: own.height), true)
         }
@@ -304,6 +304,8 @@ protocol RowPlacement {}
     var scrolls: [ScrollBox] = []
     var holdings: [any RowPlacement] = []
     let sought: AnyHashable?
+    /// The only scroll view to look for it in.
+    private let within: ScrollSpot?
     var target: (scroll: ScrollBox, box: Box, isExact: Bool)?
     /// The scroll views of the screen in front.
     private(set) var front: [ScrollBox] = []
@@ -312,8 +314,8 @@ protocol RowPlacement {}
     /// Whether views hear where they are. Scrolling places the screen several times before it is right.
     let tells: Bool
 
-    init(_ nodes: [Node], finding id: AnyHashable?, tells: Bool = false) {
-        (sought, self.tells) = (id, tells)
+    init(_ nodes: [Node], finding id: AnyHashable?, in within: ScrollSpot? = nil, tells: Bool = false) {
+        (sought, self.within, self.tells) = (id, within, tells)
         show(nodes)
     }
 
@@ -335,6 +337,9 @@ protocol RowPlacement {}
         if isFront { front = scrolls }
         if let presentation { show(presentation.backdrop, isFront: false) }
     }
+
+    /// The scroll view being placed, if it is one to look in.
+    var seeker: ScrollBox? { scrolls.last { $0.isPlacing }.flatMap { within == nil || $0.spot === within ? $0 : nil } }
 
     /// The box, continued to the edge of the screen where it touches the safe area.
     func bleed(_ box: Box) -> Box {
@@ -403,13 +408,35 @@ private final class ImageBox: Sized {
 }
 
 final class TextBox: Sized {
-    private let runs: [(title: String, face: Typeface)], limits: (Int?, Int?), least: Double
+    typealias Run = (title: String, face: Typeface, icon: Icon?)
+    private let runs: [Run], limits: (Int?, Int?), least: Double
     /// The face with the largest font, which decides the height of the lines.
     private let face: Typeface
     private let (lift, drop): (Double, Double)
     private let measurer: Measurer
 
-    init(_ runs: [(title: String, face: Typeface)], _ face: Typeface, limit: Int?, in measurer: Measurer) {
+    /// A symbol or picture in a line, and what of it is above the letters' line and below.
+    struct Icon {
+        static let mark = "\u{FFFC}"
+        let width, up, down: Double
+        init(_ size: Size, isFile: Bool, _ font: Double) {
+            width = size.width
+            up = isFile ? size.height : size.height / 2 + 0.352 * font
+            // SymbolRows has a line that is a point higher than its text and its star need at 17 points.
+            down = size.height - up + (isFile ? 0 : font / 17)
+        }
+    }
+
+    /// How much higher the icons make a line, above and below.
+    private func more(_ face: Typeface) -> (Double, Double) {
+        let up = face.size * 0.951, down = face.height(1) - up
+        return runs.reduce((0.0, 0.0)) { more, run in
+            guard let icon = run.icon else { return more }
+            return (max(more.0, icon.up * face.scale - up), max(more.1, icon.down * face.scale - down))
+        }
+    }
+
+    init(_ runs: [Run], _ face: Typeface, limit: Int?, in measurer: Measurer) {
         (self.runs, self.measurer) = (runs, measurer)
         limits = limit == nil ? face.limits : (nil, limit)
         least = face.number("minimumScale") ?? 1
@@ -422,7 +449,11 @@ final class TextBox: Sized {
         ends = (.text, .text)
     }
 
-    private func height(_ lines: Int, _ face: Typeface) -> Double { face.height(lines) + lift + drop }
+    private func height(_ lines: Int, _ face: Typeface) -> Double {
+        guard runs.contains(where: { $0.icon != nil }) else { return face.height(lines) + lift + drop }
+        let more = more(face)
+        return ((face.height(lines) + more.0 + more.1) * 3 - 1e-6).rounded(.up) / 3 + lift + drop
+    }
 
     /// The size at one scale, the number of lines, and whether some had to be left out.
     private func attempt(_ scale: Double, _ room: Double, _ height: Double?) -> (width: Double, lines: Int, face: Typeface, isCut: Bool) {
@@ -431,6 +462,7 @@ final class TextBox: Sized {
         let (wide, count) = Ruler.lines(runs.map { run in
             var face = run.face
             face.scale = scale
+            if let icon = run.icon { return (Icon.mark, measurer.ruler(face), icon.width * scale - measurer.ruler(face).width("\u{FFFC}")) }
             return (run.title, measurer.ruler(face), face.number("tracking") ?? face.number("kerning") ?? 0)
         }, room: room)
         var most = limits.1 ?? .max
@@ -460,7 +492,7 @@ final class TextBox: Sized {
 
     override func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? {
         let best = fit(width, height)
-        return best.face.size * 0.951 + lift + (last ? Double(best.lines - 1) * best.face.pitch : 0)
+        return best.face.size * 0.951 + lift + more(best.face).0 + (last ? Double(best.lines - 1) * best.face.pitch : 0)
     }
 }
 
@@ -1177,7 +1209,7 @@ extension Alignment {
         face.take(node)
         var badge: Size?
         if let text = node.badge?.text, face.isInRow {
-            badge = TextBox([(text, face)], face, limit: 1, in: self).size(nil, nil)
+            badge = TextBox([(text, face, nil)], face, limit: 1, in: self).size(nil, nil)
             if !node.isNavigationLink {
                 var node = node
                 node.badge = nil
@@ -1211,13 +1243,13 @@ extension Alignment {
     }
 
     /// The texts that `+` joined, or the only one.
-    private func runs(_ title: String?, _ parts: [[Node]]?, _ face: Typeface) -> [(String, Typeface)] {
+    private func runs(_ title: String?, _ parts: [[Node]]?, _ face: Typeface) -> [TextBox.Run] {
         let joined = parts?.first?.filter { $0.title?.isEmpty == false }.map { run in
             var inner = face
             inner.take(run)
-            return (run.title!, inner)
+            return (run.title!, inner, run.isSymbol ? TextBox.Icon(icon(run, run.title, inner), isFile: run.symbol?.file != nil, inner.size) : nil)
         }
-        return joined?.isEmpty == false ? joined! : [(title ?? "", face)]
+        return joined?.isEmpty == false ? joined! : [(title ?? "", face, nil)]
     }
 
     /// The label of a bar is above it and its value below. A spinner has both below it.
@@ -1264,8 +1296,8 @@ extension Alignment {
         }
         if node.picker == "menu" || node.picker == "link" {
             let title = !face.isInRow || node.hidesLabel ? nil : node.content.map { joined(views($0, face, isRow: true)) }
-                ?? TextBox([(node.title ?? "", face)], face, limit: 1, in: self)
-            return ChoiceBox(title, TextBox([(node.value ?? "", face)], face, limit: 1, in: self), isMenu: node.picker == "menu")
+                ?? TextBox([(node.title ?? "", face, nil)], face, limit: 1, in: self)
+            return ChoiceBox(title, TextBox([(node.value ?? "", face, nil)], face, limit: 1, in: self), isMenu: node.picker == "menu")
         }
         if node.isSymbol { return image(node, face) }
         let isField = node.kind == "field"

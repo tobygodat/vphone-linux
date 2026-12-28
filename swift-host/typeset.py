@@ -16,7 +16,10 @@ KEYS = {"lines", "textAlignment", "lineSpacing", "minimumScale", "truncation", "
 SMALLEST = 0.01
 ENDINGS = re.compile("\r\n|[\r\u2028\u2029]")
 
-Run = namedtuple("Run", "text env font")
+Run = namedtuple("Run", "text env font icon", defaults=[None])
+# A symbol or picture in a line: its node, its width, and what of it is above the letters' line and below.
+Icon = namedtuple("Icon", "node width up down")
+MARK = "\ufffc"
 
 
 def dressed(env):
@@ -38,12 +41,13 @@ class Text:
     def __init__(self, runs, env, scale=1):
         runs = [run if run.text.isprintable() else run._replace(text=ENDINGS.sub("\n", run.text)) for run in runs]
         if scale != 1:
-            runs = [run._replace(font=run.font._replace(size=run.font.size * scale, style=None)) for run in runs]
+            runs = [run._replace(font=run.font._replace(size=run.font.size * scale, style=None),
+                                 icon=run.icon and Icon(run.icon.node, *(length * scale for length in run.icon[1:]))) for run in runs]
         self.runs, self.env, self.scale = runs, env, scale
         self.font = max((run.font for run in runs), key=lambda font: font.size)
         self.title = "".join(run.text for run in runs)
         self.mode = env.get("truncation", "tail")
-        self.plain = len(runs) == 1 and not spacing(runs[0].env) and self.mode == "tail"
+        self.plain = len(runs) == 1 and not runs[0].icon and not spacing(runs[0].env) and self.mode == "tail"
         self.line = fonts.height(1, self.font)
         self.pitch = fonts.pitch(self.font)
         if env.get("lineSpacing"):
@@ -51,18 +55,27 @@ class Text:
         self.lift = max((run.env.get("baselineOffset", 0) for run in runs), default=0)
         self.drop = max((-run.env.get("baselineOffset", 0) for run in runs), default=0)
         self.up, self.down = max(0, self.lift), max(0, self.drop)
-        self.ascent = fonts.ascent(self.font) + self.up
+        icons, ascent = [run.icon for run in runs if run.icon], fonts.ascent(self.font)
+        self.over = max([icon.up - ascent for icon in icons] + [0])
+        self.under = max([icon.down - fonts.tall(self.font) + ascent for icon in icons] + [0])
+        self.ascent = ascent + self.up + self.over
 
     def height(self, count):
         """Spacing that the app asked for starts from the height of a line, and not from the usual distance between them."""
-        return fonts.up(fonts.tall(self.font) + (count - 1) * self.pitch) + self.up + self.down
+        return fonts.up(fonts.tall(self.font) + self.over + self.under + (count - 1) * self.pitch) + self.up + self.down
 
     def fitting(self, height):
         """How many lines fit a height. There is always one."""
         return max(1, int((height + 0.5 - self.height(1)) / self.pitch) + 1)
 
     def width(self, line):
-        return sum(fonts.width(part, self.runs[run].font) + len(part) * spacing(self.runs[run].env) for run, part in line)
+        return sum(self.length(self.runs[run], part) for run, part in line)
+
+    def length(self, run, part):
+        """The width of some characters of a run. An ellipsis can stand behind an icon."""
+        icons = part.count(MARK) if run.icon else 0
+        letters = part.replace(MARK, "") if icons else part
+        return icons * (run.icon.width if icons else 0) + (fonts.width(letters, run.font) if letters else 0) + len(letters) * spacing(run.env)
 
     def lines(self, room, most):
         """The lines, and whether something had to be left out."""
@@ -75,6 +88,10 @@ class Text:
     def joined(self, room, most):
         at, owner = [0], []
         for index, run in enumerate(self.runs):
+            if run.icon:
+                at.append(at[-1] + run.icon.width)
+                owner.append(index)
+                continue
             extra = spacing(run.env)
             places, _ = fonts.edges(run.text.replace("\n", " "), run.font)
             for a, b in zip(places, places[1:]):
