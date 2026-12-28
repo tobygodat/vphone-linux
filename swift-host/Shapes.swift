@@ -101,12 +101,12 @@ extension Shape {
     }
     public func stroke(_ content: some ShapeStyle, style: StrokeStyle) -> some View { lined(content._paint, style) }
     /// The line is a shape too, which can be filled, scaled and moved.
-    public func stroke(lineWidth: Double = 1) -> some Shape { stroke(style: StrokeStyle(lineWidth: lineWidth)) }
-    public func stroke(style: StrokeStyle) -> some Shape {
+    public func stroke(lineWidth: Double = 1) -> StrokedShape { stroke(style: StrokeStyle(lineWidth: lineWidth)) }
+    public func stroke(style: StrokeStyle) -> StrokedShape {
         refuseSecondStroke()
         var look = _look
         look.stroke = style
-        return EditedShape(_look: look)
+        return StrokedShape(_look: look)
     }
     private func refuseSecondStroke() { if _look.stroke != nil { Host.unsupported = "The stroke of a stroke is not supported." } }
 
@@ -162,6 +162,11 @@ public struct EditedShape: InsettableShape, Primitive {
     nonisolated public let _look: _Look
     nonisolated public func path(in rect: CGRect) -> Path { _look.path(in: rect) }
     nonisolated public func inset(by amount: CGFloat) -> EditedShape { _look.inset(by: amount) }
+}
+
+public struct StrokedShape: Shape, Primitive {
+    nonisolated public let _look: _Look
+    nonisolated public func path(in rect: CGRect) -> Path { _look.path(in: rect) }
 }
 
 /// A filled shape that can get more fills and strokes on top.
