@@ -214,7 +214,8 @@ private extension Node {
     private var container: ScrollSpot?
     /// The scroll views of the screen in front.
     private var scrolls: [ScrollBox] = []
-    private var request: (id: AnyHashable, anchor: UnitPoint?)?
+    private var request: (id: AnyHashable, anchor: UnitPoint?, spot: ScrollSpot?)?
+    private var later: [(id: AnyHashable, anchor: UnitPoint?, spot: ScrollSpot?)] = []
     /// The first row in view of each list or lazy stack, and its place. It stays in view when rows before it turn out longer.
     private var marks: [ObjectIdentifier: (row: Mark, start: Double)] = [:]
     /// How often the current screen was placed.
@@ -251,16 +252,27 @@ private extension Node {
     var place: Double? { scrolls.max(by: { $0.area < $1.area })?.place }
 
     func scroll(to id: AnyHashable, anchor: UnitPoint?) {
-        request = (id, anchor)
+        request = (id, anchor, nil)
         isDue = true
+    }
+
+    /// Several scroll views can ask in one build.
+    func scroll(_ spot: ScrollSpot, to id: AnyHashable, anchor: UnitPoint?) {
+        if request == nil { request = (id, anchor, spot) } else { later.append((id, anchor, spot)) }
+        isDue = true
+    }
+
+    private func finishRequest() {
+        request = later.isEmpty ? nil : later.removeFirst()
+        if request != nil { isDue = true }
     }
 
     func settle(_ nodes: [Node]) -> (nodes: [Node], hidden: Set<[Identity]>)? {
         isDue = false
-        var scenery = Scenery(nodes, finding: request?.id)
+        var scenery = Scenery(nodes, finding: request?.id, in: request?.spot)
         if let request {
             guard let target = scenery.target else {
-                self.request = nil
+                finishRequest()
                 return settle(nodes)
             }
             // Rows on the way may be longer or shorter than expected, so this repeats until none is missing.
@@ -329,7 +341,8 @@ private extension Node {
         }
         passes += 1
         guard !isMissing, !isNested else { return nil }
-        (request, passes) = (nil, 0)
+        passes = 0
+        finishRequest()
         marks = [:]
 
         var (hidden, left): (Set<[Identity]>, Set<[Identity]>) = ([], [])
@@ -422,11 +435,15 @@ private extension Node {
         for child in node.inside.joined() { markAll(child, &places) }
     }
 
+    private func move(_ scroll: ScrollBox, by points: Double, in tree: ViewTree) {
+        if let rules = scroll.spot.rules { rules.move(scroll, by: points, in: tree) } else { scroll.scroll(by: points) }
+    }
+
     /// Runs `["scroll", text]` or `["scroll", points]` on the largest list or scroll view. Returns why it can't.
     func perform(_ step: [String], on tree: ViewTree) -> String? {
         guard let first = scrolls.max(by: { $0.area < $1.area }) else { return "Nothing to scroll: this screen has no list or scroll view" }
         if let points = Double(step[1]), points.isFinite {
-            first.scroll(by: points)
+            move(first, by: points, in: tree)
             isDue = true
             return nil
         }
@@ -437,9 +454,11 @@ private extension Node {
         // On to the end, and then from the start.
         for restarts in [false, true] {
             var place = restarts ? -Double.infinity : nil
-            while let scroll = scrolls.max(by: { $0.area < $1.area }) {
+            var count = 0
+            while count < 1000, let scroll = scrolls.max(by: { $0.area < $1.area }) {
                 let before = scroll.place
-                if let start = place { scroll.scroll(by: start) } else { scroll.scroll(by: scroll.page) }
+                count += 1
+                if let start = place { scroll.scroll(by: start) } else { move(scroll, by: scroll.page, in: tree) }
                 if place == nil, scroll.place == before { break }
                 place = nil
                 isDue = true

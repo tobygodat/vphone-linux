@@ -667,9 +667,9 @@ let inherited = index == 0 ? enclosingToolbarItems() : []
     open var description: String {
         "<NSFetchRequest:""",
      """\
-    /// Fetches in the app's main-queue context.
+    /// Fetches in the context whose block this runs in, or else in the app's main-queue context.
     public func execute() throws -> [ResultType] {
-        guard let context = NSManagedObjectContext._vphoneMain else { fatalError("vphone: NSFetchRequest.execute() found no main-queue context") }
+        guard let context = NSManagedObjectContext._running ?? NSManagedObjectContext._vphoneMain else { fatalError("vphone: NSFetchRequest.execute() found no main-queue context") }
         return try context.fetch(self)
     }
 
@@ -677,6 +677,59 @@ let inherited = index == 0 ? enclosingToolbarItems() : []
 
     open var description: String {
         "<NSFetchRequest:"""),
+    ("Sources/WebCoreData/Context.swift", """\
+    /// Runs the block (at once here; Core Data runs it on the context's queue).
+    open func perform(_ block: @escaping () -> Void) { block() }
+""", """\
+    /// The context whose block runs on this thread.
+    static var _running: NSManagedObjectContext? {
+        get { Thread.current.threadDictionary["vphone.CoreData.running"] as? NSManagedObjectContext }
+        set { Thread.current.threadDictionary["vphone.CoreData.running"] = newValue }
+    }
+
+    private func _run<T>(_ block: () throws -> T) rethrows -> T {
+        let outer = Self._running
+        Self._running = self
+        defer { Self._running = outer }
+        return try block()
+    }
+
+    /// Runs the block (at once here; Core Data runs it on the context's queue).
+    open func perform(_ block: @escaping () -> Void) { _run(block) }
+"""),
+    ("Sources/WebCoreData/Context.swift", """\
+    open func performAndWait(_ block: () -> Void) { block() }
+""", """\
+    open func performAndWait(_ block: () -> Void) { _run(block) }
+"""),
+    ("Sources/WebCoreData/Context.swift", """\
+    public func performAndWait<T>(_ block: () throws -> T) rethrows -> T { try block() }
+""", """\
+    public func performAndWait<T>(_ block: () throws -> T) rethrows -> T { try _run(block) }
+"""),
+    ("Sources/WebCoreData/Context.swift", """\
+async rethrows -> T {
+        try block()
+    }
+""", """\
+async rethrows -> T {
+        try _run(block)
+    }
+"""),
+    ("Sources/WebCoreData/Store.swift", """\
+(_ block: @escaping (NSManagedObjectContext) -> Void) {
+        block(newBackgroundContext())
+""", """\
+(_ block: @escaping (NSManagedObjectContext) -> Void) {
+        let context = newBackgroundContext()
+        context.performAndWait { block(context) }
+"""),
+    ("Sources/WebCoreData/Store.swift", """\
+        try block(newBackgroundContext())
+""", """\
+        let context = newBackgroundContext()
+        return try context.performAndWait { try block(context) }
+"""),
     # A font, colour or tint set on a button or around it wins over the style's own.
     ("Sources/SwiftUIWebCore/API/Button.swift", """\
 struct _IOSBorderlessButtonBody: View {

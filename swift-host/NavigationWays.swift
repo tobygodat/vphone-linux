@@ -23,7 +23,15 @@ struct NavigationScreen {
     let push: ([Identity]) -> Void
     /// Goes back from the screen that a link pushed last.
     let pop: () -> Void
-    let append: (AnyHashable) -> Void
+    var append: (AnyHashable) -> Void
+    /// Whether it belongs to a `NavigationView`, which shares no bar with a container inside it.
+    var isLegacy = false
+    /// Whether a tab on it is being built. The title and items of a stack in there show nowhere.
+    var isInTab = false
+    /// Takes this screen away again, if something opened it.
+    var refuse: (() -> Void)?
+    /// Whether a value in the path opened it.
+    var isOfValue = false
     /// Set in a column of a split view.
     var column: SplitColumn?
 }

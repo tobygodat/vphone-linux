@@ -114,6 +114,13 @@ class Apps(unittest.TestCase):
         printed = [line.replace("fetched again a:1 b", "fetched again a:100") for line in json.loads((FIXTURE / "contexts.json").read_text())]
         self.assertEqual(log.splitlines(), printed)
 
+    def test_fetch_requests_run_in_the_context_of_their_block(self):
+        web = ROOT / "tests/fixtures/web"
+        result = subprocess.run(
+            [ROOT / "vphone", "swift", web / "Running.swift", "--checks", web / "running.json", "--output", self.base / "running", "--json"],
+            env=dict(os.environ, XDG_CACHE_HOME=str(self.base / "cache")), capture_output=True, text=True, timeout=240, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_names_and_constraints_from_objective_c_and_the_model(self):
         work = Path(tempfile.mkdtemp(dir=self.base))
         model = work / "Shop.xcdatamodeld/Shop.xcdatamodel"

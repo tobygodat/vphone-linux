@@ -245,7 +245,7 @@ final class LazyBox: Sized {
         let shift = note.tracks == nil ? 0 : ((isRow ? own.height : own.width) - wide) * aside
         for line in lines where !line.spots.isEmpty {
             for index in line.spots {
-                guard let id = scene.sought, scene.target == nil, spots[index].has(id), let scroll = scene.scrolls.last(where: { $0.isPlacing }) else { continue }
+                guard let id = scene.sought, scene.target == nil, spots[index].has(id), let scroll = scene.seeker else { continue }
                 let box = isRow ? Box(x: x + line.start, y: y, width: line.length, height: own.height) : Box(x: x, y: y + line.start, width: own.width, height: line.length)
                 scene.target = (scroll, box, items[index].view != nil)
             }

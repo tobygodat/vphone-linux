@@ -18,6 +18,9 @@ public macro Preview(_ name: String? = nil, @ViewBuilder body: @MainActor () -> 
 @freestanding(declaration)
 public macro Preview<Content: View>(_ name: String? = nil, body: @MainActor () -> Content) =
     #externalMacro(module: "VPhonePreviews", type: "Preview")
+/// Marks the state of a preview, which never runs here.
+@attached(peer)
+public macro Previewable() = #externalMacro(module: "VPhonePreviews", type: "Previewable")
 
 @preconcurrency @MainActor @resultBuilder public enum ViewBuilder {
     @inline(__always) public static func buildExpression<Content: View>(_ view: Content) -> _BuiltView<Content> { _BuiltView(view: view) }
@@ -127,10 +130,6 @@ public enum UIKeyboardType: String, Sendable, Encodable {
     public static let alphabet = asciiCapable
 }
 public enum UITextAutocapitalizationType: String, Sendable, Encodable { case none, words, sentences, allCharacters }
-public struct RoundedBorderTextFieldStyle: Sendable {
-    public init() {}
-    public static var roundedBorder: Self { Self() }
-}
 public enum Edge: Int8, Hashable, Sendable, CaseIterable {
     case top, leading, bottom, trailing
 
@@ -189,6 +188,8 @@ struct Node {
     var ordered = false
     /// A button only for checks: it looks like the views that the gesture is on.
     var isGesture = false
+    /// Whether a disabled control is drawn fainter as a whole. Nil leaves it to the control's kind and style.
+    var fades: Bool?
     /// A dialog points at this view.
     var isAnchor = false
     /// `AnyHashable` drops the optional around a tag, but a list doesn't.
@@ -246,6 +247,21 @@ final class AppearMark {
 /// How far a list or scroll view is scrolled, in points.
 final class ScrollSpot {
     var x = 0.0, y = 0.0
+    var rules: ScrollRuling?
+    var pull: ScrollPull?
+}
+
+/// Where a scroll view comes to rest, and who hears of it. See ScrollTargets.swift.
+@MainActor protocol ScrollRuling: AnyObject {
+    func claim(_ spot: ScrollSpot)
+    /// Scrolls by these points and on to where the view comes to rest.
+    func move(_ scroll: ScrollBox, by points: Double, in tree: ViewTree)
+}
+
+/// Places a scroll view by its anchors. ScrollAnchor.swift has the only one, so that other apps do not link it.
+@MainActor class ScrollPull {
+    /// `spare` is how much longer the content is than its scroll view.
+    func place(_ spot: ScrollSpot, spare: (Double, Double), axes: Axis.Set, byHand: Bool, aligns: Bool) {}
 }
 
 /// The rows of one `ForEach` in a list or lazy stack. Windows.swift decides which of them to build.
@@ -353,7 +369,7 @@ extension View {
     public func bold() -> some View { modify { $0.bold = $0.bold ?? true } }
     @ViewBuilder public func foregroundColor(_ color: Color?) -> some View {
         if let color {
-            modify { if $0.foreground == nil, $0.paint == nil { $0.foreground = color } }
+            modify { $0.style(.color(color)) }
         } else { self }
     }
     public func background(_ color: Color) -> some View {
@@ -420,9 +436,6 @@ extension View {
         navigationTitle(title).navigationBarTitleDisplayMode(displayMode)
     }
     public func keyboardType(_ type: UIKeyboardType) -> some View { modify { $0.keyboardType = type } }
-    public func textFieldStyle(_ style: RoundedBorderTextFieldStyle) -> some View {
-        modify { $0.textFieldStyle = style }
-    }
     public func autocapitalization(_ type: UITextAutocapitalizationType) -> some View {
         modify { $0.autocapitalization = type }
     }
@@ -607,7 +620,8 @@ public struct Toggle: View, Primitive {
         // Read when placed, so that a change redraws the toggle and not the body it is written in.
         body = Group { tree in
             if let maker = tree.environment.toggleMaker { return tree.render(maker.make(label, isOn)) }
-            let toggle = tree.render(label.control("toggle", views, value: isOn.wrappedValue ? "on" : "off") { isOn.wrappedValue.toggle() })
+            let set = Reading.again(after: { isOn.wrappedValue = $0 })
+            let toggle = tree.render(label.control("toggle", views, value: isOn.wrappedValue ? "on" : "off") { set(!isOn.wrappedValue) })
             guard tree.environment.hidesLabels else { return toggle }
             return toggle.map { node in
                 var node = node
@@ -626,10 +640,10 @@ public struct TextField: View, Primitive {
     }
     @_disfavoredOverload public init(_ title: some StringProtocol, text: Binding<String>) {
         let title = String(title)
-        node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: { text.wrappedValue = $0 }) }
+        node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: Reading.again(after: { text.wrappedValue = $0 })) }
     }
     init(_ title: String, shown: @escaping () -> String, submit: (() -> Void)? = nil, enter: @escaping (String) -> Void) {
-        node = { Node(kind: "field", title: title, value: shown(), enter: enter, extras: submit.map { NodeExtrasBox(NodeExtras(submit: $0)) }) }
+        node = { Node(kind: "field", title: title, value: shown(), enter: Reading.again(after: enter), extras: submit.map { NodeExtrasBox(NodeExtras(submit: $0)) }) }
     }
     public var body: Group { return Group { _ in [node()] } }
 }
@@ -673,114 +687,6 @@ public struct EmptyView: View, Primitive {
 public struct Divider: View, Primitive {
     public init() {}
     public var body: Group { return Group([Node(kind: "divider")]) }
-}
-
-public struct ForEach: View, Primitive {
-    @_spi(Resources) public private(set) var rows: [(AnyHashable, Group)]
-    private(set) var tagsAreOffsets = false
-    /// Some elements have the ID of one before them. As on iOS, that one shows in their place.
-    private var repeats = false
-    var edits: RowMarking?
-
-    public var body: Group {
-        return Group { tree in
-            if repeats { return repeated(in: tree) }
-            guard tree.windows, !tree.namesRows, tree.tabs == nil, let window = tree.windowing?.rows(at: tree.path) else {
-                return rows.enumerated().flatMap { row($0, $1, in: tree) }
-            }
-            let ids = rows.map(\.0)
-            #if VPHONE_HOT
-            if tree.isRedrawing { window.wantKnown() }
-            #endif
-            let shown = window.shown(of: ids)
-            tree.skips(window)
-            var (nodes, start): ([Node], Int) = ([], 0)
-            for (offset, item) in rows.enumerated() where shown?.contains(item.0) != false {
-                if start < offset { nodes.append(window.skip(ids[start..<offset])) }
-                start = offset + 1
-                nodes += row(offset, item, in: tree).map {
-                    var node = $0
-                    node.cell = Cell(item.0, of: window, in: node.cell)
-                    return node
-                }
-            }
-            if start < ids.count { nodes.append(window.skip(ids[start...])) }
-            return nodes
-        }
-    }
-
-    /// A lazy stack leaves the repeated rows out, and a list or other stack shows the first one again.
-    private func repeated(in tree: ViewTree) -> [Node] {
-        var known: [AnyHashable: [Node]] = [:]
-        if tree.windows, tree.windowing?.isLazyStack == true {
-            var copy = self
-            (copy.repeats, copy.rows) = (false, rows.filter { known.updateValue([], forKey: $0.0) == nil })
-            return tree.render(copy.body)
-        }
-        return rows.enumerated().flatMap { offset, item in
-            let nodes = known[item.0] ?? tree.render(item.1, at: .item(item.0))
-            known[item.0] = nodes
-            return finish(nodes, offset, item.0, in: tree)
-        }
-    }
-
-    private func row(_ offset: Int, _ item: (AnyHashable, Group), in tree: ViewTree) -> [Node] {
-        finish(tree.render(item.1, at: .item(item.0)), offset, item.0, in: tree)
-    }
-
-    private func finish(_ nodes: [Node], _ offset: Int, _ id: AnyHashable, in tree: ViewTree) -> [Node] {
-        var nodes = nodes
-        nodes = edits?.mark(nodes, offset, at: tree.path + [.item(id)]) ?? nodes
-        if tree.namesCells { for index in nodes.indices { nodes[index].cell = Cell(id, of: nil, in: nodes[index].cell) } }
-        if tree.namesRows {
-            if nodes.count != 1 { Host.unsupported = "Picker needs one Text per ForEach option." }
-            let tag = tagsAreOffsets ? AnyHashable(offset) : id
-            for i in nodes.indices { nodes[i].tag = nodes[i].tag ?? tag }
-        }
-        return nodes
-    }
-
-    public init(_ data: Range<Int>, @ViewBuilder content: (Int) -> Group) {
-        self.init(data, id: \.self, content: content)
-        tagsAreOffsets = true
-    }
-
-    public init<Data: RandomAccessCollection>(
-        _ data: Data, @ViewBuilder content: (Data.Element) -> Group
-    ) where Data.Element: Identifiable {
-        self.init(data, id: \.id, content: content)
-    }
-
-    /// A closure with a `return` is no `ViewBuilder`, so it gives the view itself.
-    @_disfavoredOverload public init(_ data: Range<Int>, content: (Int) -> some View) { self.init(data) { content($0).group } }
-    @_disfavoredOverload public init<Data: RandomAccessCollection>(
-        _ data: Data, content: (Data.Element) -> some View
-    ) where Data.Element: Identifiable { self.init(data, id: \.id) { content($0).group } }
-    @_disfavoredOverload public init<Data: RandomAccessCollection, ID: Hashable>(
-        _ data: Data, id: KeyPath<Data.Element, ID>, content: (Data.Element) -> some View
-    ) { self.init(data, id: id) { content($0).group } }
-
-    public init<Data: RandomAccessCollection, ID: Hashable>(
-        _ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: (Data.Element) -> Group
-    ) {
-        var seen: Set<ID> = []
-        var rows: [(AnyHashable, Group)] = []
-        for element in data {
-            let key = element[keyPath: id]
-            guard key == key else {
-                Host.unsupported = "ForEach has an ID that is not equal to itself. Use stable, unique IDs."
-                self.rows = []
-                return
-            }
-            if seen.insert(key).inserted {
-                rows.append((AnyHashable(key), content(element)))
-            } else {
-                repeats = true
-                rows.append(rows.first { $0.0 == AnyHashable(key) }!)
-            }
-        }
-        self.rows = rows
-    }
 }
 
 public enum NavigationBarItem {

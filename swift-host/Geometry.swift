@@ -17,6 +17,18 @@ public struct GeometryReader: View, Primitive {
 }
 
 extension ViewTree {
+    /// What the closure renders, with a mark that knows where it is.
+    func located(_ content: (Located) -> [Node]) -> [Node] {
+        _ = Geometry.of(self)
+        return keep({ $0 ?? Located() }) { (spot: Located) in
+            content(spot).map { node in
+                var node = node
+                node.steps.append(.place(spot))
+                return node
+            }
+        }
+    }
+
     /// Places the screen after each build, for views that depend on it.
     func settles() { _ = Geometry.of(self) }
 
@@ -100,10 +112,11 @@ extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
 
 /// Where a view is, and the named views around it.
 final class Located: Placing {
-    fileprivate var box = Box(x: 0, y: 0, width: 0, height: 0)
+    fileprivate(set) var box = Box(x: 0, y: 0, width: 0, height: 0)
     fileprivate var spaces: [(name: AnyHashable, box: Box)] = []
     fileprivate var insets = (top: 0.0, bottom: 0.0)
     fileprivate let moves = Source()
+    fileprivate(set) var isPlaced = false
 
     /// Where the view is and where the nearest scroll view around it is, with the way that scrolls.
     var inScrollView: (box: Box, room: Box, axis: Axis)? {
@@ -111,7 +124,6 @@ final class Located: Placing {
         guard isPlaced, let space = spaces.last(where: { $0.name.base is ScrollSpace }), let scroll = space.name.base as? ScrollSpace else { return nil }
         return (box, space.box, scroll.axis)
     }
-    fileprivate var isPlaced = false
     /// Whether the last look at the screen came across it.
     fileprivate var isFound = false
 

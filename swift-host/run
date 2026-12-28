@@ -35,6 +35,20 @@ def combine_sources(text):
     return sorted(p for p in core.parent.glob("*.swift") if p.name not in unused)
 
 
+def timed_calls(texts, publishers, modules, packages):
+    """Whether checks can jump to the app's next timer: it has one, and nothing in it waits on a clock of its own."""
+    real = (rb"\bThread\s*\.\s*sleep\b|(?<![.\w])u?sleep\s*\(|\bmakeTimerSource\b|\bwait\s*\(\s*(?:wallT|t)imeout\b"
+            rb"|\bTimer\b[^{}]{0,300}\bselector\s*:")
+    if (any(re.search(real, text) for text in texts)
+            or any(re.search(rb"\.asyncAfter\b|\bmakeTimerSource\b", text) for text in modules)
+            or any(re.search(rb"\b(?:asyncAfter|makeTimerSource|scheduledTimer|u?sleep)\b", text) for text in packages)):
+        return False
+    calls = rb"\bTimer\s*[.(]|\.\s*(?:sleep|asyncAfter|scheduledTimer)\s*\("
+    if publishers:
+        calls += rb"|\.\s*(?:debounce|throttle|delay|timeout)\b|\.\s*schedule\s*\(\s*after\s*:"
+    return any(re.search(calls, text) for text in texts)
+
+
 def observes(text):
     """Only @Observable apps pay for loading the Observation library."""
     return re.search(rb"\b(Observable|Observation\w*|withObservationTracking|import SwiftData)\b", text)
@@ -58,7 +72,10 @@ ASKS_ICU = [
 ]
 
 TRACED = tuple(f" {name}" for name in ASKS_ICU)
-LINK_ICU = ["-Xlinker", "-u", "-Xlinker", "swift_host_icu"]
+DEVICE = [f"--defsym=$s20FoundationEssentials{name}V{part}=swift_host_{name[1:].lower()}"
+          for name in ("6Locale", "8Calendar") for part in ("7currentACvgZ", "19autoupdatingCurrentACvgZ")]
+# The defsyms put the locale and calendar of the device in place of Foundation's. See Currency.swift.
+LINK_ICU = [part for flag in ("-u", "swift_host_icu", *DEVICE) for part in ("-Xlinker", flag)]
 
 
 def asks_icu(traced):
@@ -282,7 +299,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
     if plan := getattr(args, "packages", None):
         from thirdparty import Packages
 
-        packages = Packages(plan)
+        packages = Packages(plan, getattr(args, "package_language", None))
     # The app and its packages share one host.
     shared_texts = [*texts, *(packages.texts() if packages else ())]
     combine = combine_sources(b"\n".join(shared_texts))
@@ -367,6 +384,15 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         host_flags.extend(["-D", "VPHONE_OBSERVATION"])
     if support.view_locale:
         host_flags.extend(["-D", "VPHONE_VIEW_LOCALE"])
+    if (eventual and not (pooled or flow or hot or hot_host) and "VPhoneResponses" not in support.modules
+            and timed_calls(texts, len(combine) > 1, [path.read_bytes() for path in support.inputs()],
+                            packages.texts() if packages else [])):
+        host_flags.extend(["-D", "VPHONE_TIMERS"])
+        if len(combine) == 1:
+            combine.append(HERE / "Combine/Clock.swift")
+        combine.append(HERE / "support/CheckClock.swift")
+        sources.append(HERE / "support/VPhoneTimerCalls.swift")
+        texts.append(sources[-1].read_bytes())
     if portable:
         flags.extend(["-static-stdlib", "-no-stdlib-rpath"])
     cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "vphone-swift-host"
@@ -382,7 +408,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         version = toolchain(compiler, clang)
         host_inputs = [*module, *combine, *native, plugin, *(one_library.SOURCES if pooled else [])]
         stamps = [p.stat().st_ctime_ns for p in [*host_inputs, *sources]]
-        config = ["SwiftUI", host_flags, object_flags, host_objects, exported, *([hot_host.parent.name] if pooled and hot_host else [])]
+        config = ["SwiftUI", host_flags, object_flags, host_objects, exported, *([hot_host.parent.name] if pooled and hot_host else []), *(DEVICE if pooled else [])]
         host = key(fingerprints(host_inputs), config, version)
         files = fingerprints(sources)
         config = [host, args.view, app_flags, *support.identity(), *(packages.identity() if packages else ())]
@@ -420,7 +446,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         if parallel and (archiver := shutil.which("ar") or shutil.which("llvm-ar")):
             compile_source([archiver, "rcs", staging / "SwiftUI.a", *(staging / name for name in host_objects)])
         if pooled:
-            one_library.build(compile_source, compiler, clang, staging, [staging / name for name in ("Batch.o", *host_objects, "Combine.o")], hot_host)
+            one_library.build(compile_source, compiler, clang, staging, [staging / name for name in ("Batch.o", *host_objects, "Combine.o")], DEVICE, hot_host)
         if initial != entries():
             raise ValueError("Host changed during compilation; rerun")
         return staging
@@ -470,7 +496,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             objects = [library / source.with_suffix(".o").name for source in native]
             if incremental and library.parent != cache:
                 objects[0] = shutil.copyfile(objects[0], tmp / "Batch.o")
-            supports, macros = {}, support.macros(compile_source, make_once, compiler, cache, tmp)
+            supports, macros = {}, support.macros(compile_source, make_once, compiler, lambda: toolchain(compiler, clang), cache, tmp)
             for name, module_files in support.built():
                 names = [supports[other].name for other in BUILT_ON.get(name, ())]
                 plugin_flags = macros if name == "SwiftData" else []
@@ -483,20 +509,23 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             if packages:
                 needed = [supports[name] for name, _ in packages.support.built()]
                 kept = macros if "SwiftData" in packages.support.modules else []
-                built = packages.build(compile_source, make_once, flags + kept, library, needed, cache, tmp)
+                built = packages.build(compile_source, make_once, clang, flags + kept, library, needed, cache, tmp)
                 modules = [*packages.link(built, whole=bool(hot)), *modules]
             if hot:
                 includes = [library / "include", *shared, *built]
                 emitted = hot.describe(tmp, includes, [*models, *support.modules])
                 objects.extend(["-emit-executable", *emitted])
-            command = app_front + macros + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
+            overlay = support.overlay(tmp, relative=incremental)
+            command = app_front + macros + app_flags + overlay + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if pooled:
                 includes = [option for folder in (library / "include", *shared, *built) for option in ("-I", folder)]
-                compile_source(flags + macros + app_flags + support.overlay(tmp) + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
+                compile_source(flags + macros + app_flags + overlay + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
                 one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules,
                                  program=bool(hot_host), hot=bool(hot))
             elif incremental:
                 previous = cache / ("objects-" + key([name for name, _ in files], [*app_flags, *(folder.name for folder in (*shared, *built))], library.name))
+                if support.rewritten:
+                    files = [(name, support.rewritten_digests.get(name, digest)) for name, digest in files]
                 work = compile_incrementally(command, tmp, previous, files)
             else:
                 compile_source([*command, tmp / "app"], env=link_environment())
@@ -509,6 +538,8 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
                 work.rename(previous)
             if support:
                 support.install(tmp)
+            if packages:
+                packages.install(tmp)
             with alone(target):
                 if not target.exists():
                     tmp.rename(target)
@@ -824,6 +855,8 @@ def batch(app, output, cases, jobs, timeout):
         env.setdefault("LD_BIND_NOW", "1")
         command = [app, "--swift-host-batch", str(jobs), str(timeout), str(int(bind))]
         with subprocess.Popen(command, stdin=inputs, stdout=subprocess.PIPE, cwd=output, env=env) as parent:
+            import layout  # noqa: F401  (loads the drawing code while the app starts)
+
             for line in parent.stdout:
                 index, pid, status, expired = map(int, line.split())
                 name, steps = cases[index - 1]
@@ -922,6 +955,7 @@ def run(argv):
     parser.add_argument("--timeout", type=int, default=10, help="Seconds allowed per app process")
     parser.add_argument("--resources", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--packages", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--package-language", help=argparse.SUPPRESS)
     parser.add_argument("--binary", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--web", metavar="ENGINE", help=argparse.SUPPRESS)
     parser.add_argument("--web-project", type=Path, help=argparse.SUPPRESS)

@@ -15,7 +15,7 @@ KINDS = {
     "elliptical": {"stops", "center", "radii"}, "angular": {"stops", "center", "angles"},
     "mesh": {"grid", "points", "colors", "ground", "smooth"},
 }
-DETAILS = {"shape", "radius", "corners", "cornerSize", "inset", "trim", "stroke", "even", "path", "outer"}
+DETAILS = {"shape", "radius", "corners", "cornerSize", "inset", "trim", "stroke", "even", "path", "outer", "made"}
 MARKS = {"M": 2, "L": 2, "Q": 4, "C": 6, "Z": 0}
 
 
@@ -357,6 +357,8 @@ def valid_detail(key, value):
         return reals(value, 4)
     if key == "cornerSize":
         return reals(value, 2)
+    if key == "made":
+        return reals(value, 2, 0)
     if key == "inset":
         return real(value)
     if key == "trim":
@@ -422,6 +424,13 @@ def turn(values, box):
     far = near * a, near * b, near * c + 1
     rows = [[value + place * share for value, share in zip(row, far)] for row, place in ((across, px), (down, py))]
     return [(a, b, c - a * px - b * py) for a, b, c in (*rows, far)]
+
+
+def mapped(values, box):
+    """The rows of a 3 by 3 matrix that counts from the box's corner, for points on the screen."""
+    *rows, (g, h, i) = (values[n:n + 3] for n in (0, 3, 6))
+    rows = [(a + place * g, b + place * h, c + place * i) for (a, b, c), place in zip(rows, (box.x, box.y))]
+    return [(a, b, c - a * box.x - b * box.y) for a, b, c in (*rows, (g, h, i))]
 
 
 def flat(map, x, y):
