@@ -48,11 +48,16 @@ struct Frame {
     let step: Int
     let treeJSON: String
     let waitedMS: Int?
+    var motionJSON: String?
+    var filmJSON: String?
 
-    init(step: Int, tree: [Node], waitedMS: Int? = nil) throws {
+    @MainActor init(step: Int, tree: [Node], waitedMS: Int? = nil) throws {
         self.step = step
         treeJSON = try Node.json(of: tree)
         self.waitedMS = waitedMS
+        #if VPHONE_EVENTUALLY
+        if !Motion.films { motionJSON = Motion.current?.moment(tree) }
+        #endif
     }
 }
 
@@ -67,6 +72,8 @@ struct Frame {
             if index != 0 { json += "," }
             json += "{\"step\":\(frame.step),\"tree\":"
             json += frame.treeJSON
+            if let motion = frame.motionJSON { json += ",\"motion\":" + motion }
+            if let film = frame.filmJSON { json += ",\"film\":" + film }
             if let elapsed = frame.waitedMS { json += ",\"waited_ms\":\(elapsed)" }
             json += "}"
         }
@@ -215,6 +222,7 @@ extension Node {
         let start = clock.systemUptime
         var remaining = Double(milliseconds) / 1000
         let deadline = start + remaining
+        let moment = Motion.clock
         #if VPHONE_COMBINE
         let end = CombineClock.shared.start(milliseconds: milliseconds)
         var last: Int?
@@ -227,6 +235,7 @@ extension Node {
             func turn(_ seconds: Double, until limit: Double) {
                 _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: seconds))
                 now = min(limit, (clock.systemUptime - start) * 1000)
+                Motion.clock = max(Motion.clock, moment + now / 1000)
                 answered = settleResponses(Int32(now)) == 3
                 tree = AnimationEnds.nodes(of: root)
             }
@@ -273,12 +282,42 @@ extension Node {
     }
     #endif
 
+    #if VPHONE_EVENTUALLY
+    /// Steps that change nothing and take no time.
+    private static let looksOnly: Set<String> = ["expect", "absent", "value", "did"]
+
+    /// The change of the next step stays at its start if a `pump` comes before any other action.
+    private static func holdIfPumped(_ later: ArraySlice<[String]>) {
+        guard let motion = Motion.current else { return }
+        if Motion.films { return motion.hold(true) }
+        motion.hold(later.first { !looksOnly.contains($0[0]) }?[0] == "pump")
+        if !motion.holds { motion.finish() }
+    }
+    #endif
+
     private static func apply(_ steps: [[String]], on root: ViewTree, tree: inout [Node], trace: inout Trace) throws {
-        for step in steps {
+        for (index, step) in steps.enumerated() {
             if unsupported != nil { break }
             let op = step[0]
             let target = step[1]
             #if VPHONE_EVENTUALLY
+            if let motion = Motion.current {
+                if op == "pump" {
+                    SideEffects.begin(step: trace.completed + 1)
+                    tree = motion.pump(Double(target) ?? 0) { settled(root) }
+                    trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
+                    if unsupported != nil { break }
+                    trace.completed += 1
+                    continue
+                }
+                if Motion.films, op == "eventually" {
+                    motion.hold(false)
+                    motion.finish()
+                } else if !looksOnly.contains(op) { holdIfPumped(steps[(index + 1)...]) }
+            } else if op == "pump" {
+                trace.failure = "This session finishes every animation at once, so it has no moment to show for pump. Use pump in a check, or in explore without --live."
+                break
+            }
             if op == "eventually" {
                 try waitForText(step, on: root, tree: &tree, trace: &trace)
                 if trace.failure != nil || unsupported != nil { break }
@@ -375,6 +414,11 @@ extension Node {
                     SideEffects.begin(step: trace.completed + 1)
                     if op == "tap", let tap = control.tap {
                         tap()
+                    } else if op == "submit", control.submits {
+                        control.pressReturn(in: root)
+                    } else if op == "submit", control.enter != nil {
+                        trace.failure = "Return adds a line to \(target) instead of submitting it. Enter the text with its line breaks"
+                        break
                     } else if op == "enter" || enabledOnly, let enter = control.enter {
                         enter(step[2])
                         // Leaving the field writes its text once more, as on Apple. A focused field is not left.
@@ -405,6 +449,16 @@ extension Node {
         }
     }
 
+    /// Films what moves now, and leaves the app where that ends.
+    private static func film(_ root: ViewTree, _ tree: inout [Node]) -> String? {
+        guard let motion = Motion.current, motion.holds else { return nil }
+        let film = motion.film(tree) { settled(root) }
+        motion.hold(false)
+        motion.finish()
+        tree = settled(root)
+        return film
+    }
+
     private static func live(_ root: ViewTree, requests: Int32, replies: Int32) throws {
         guard let input = fdopen(requests, "r") else { throw POSIXError(.EIO) }
         var line: UnsafeMutablePointer<CChar>?
@@ -412,7 +466,9 @@ extension Node {
         defer { free(line); fclose(input) }
         let output = FileHandle(fileDescriptor: replies, closeOnDealloc: true)
         var tree = settled(root)
+        let start = film(root, &tree)
         var trace = Trace(frames: [try Frame(step: 0, tree: tree)], failure: unsupported)
+        trace.frames[0].filmJSON = start
         while true {
             try output.write(contentsOf: Data((try trace.encoded() + "\n").utf8))
             let size = getline(&line, &capacity, input)
@@ -431,7 +487,7 @@ extension Node {
             let current = settled(root)
             #endif
             trace.frames.removeAll(keepingCapacity: true)
-            if ["tap", "enter", "enterEnabled", "swipe", "move", "slide", "adjust", "pick"].contains(op), !sameScreen(tree, current) {
+            if ["tap", "enter", "enterEnabled", "submit", "swipe", "move", "slide", "adjust", "pick"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current
@@ -444,6 +500,12 @@ extension Node {
             if trace.frames.isEmpty {
                 trace.frames.append(try Frame(step: trace.completed, tree: current))
             }
+            if trace.failure == nil, Motion.current?.holds == true, let last = trace.frames.popLast() {
+                let film = film(root, &tree)
+                trace.failure = unsupported
+                trace.frames.append(try Frame(step: last.step, tree: tree, waitedMS: last.waitedMS))
+                trace.frames[trace.frames.count - 1].filmJSON = film
+            }
         }
     }
     #endif
@@ -451,11 +513,15 @@ extension Node {
     static func run(_ view: any View) throws {
         let root = ViewTree(view)
         last = root
-        Launch.finish(root)
         #if VPHONE_EVENTUALLY
         let args = CommandLine.arguments
         if args.count == 5, args[1] == "--swift-host-live",
            let requests = Int32(args[2]), let replies = Int32(args[3]) {
+            if Motion.films {
+                Motion.current = Motion(root)
+                Motion.current?.hold(true)
+            }
+            Launch.finish(root)
             #if VPHONE_FLOW
             return try Flow.run(root, requests: requests, replies: replies)
             #else
@@ -466,6 +532,13 @@ extension Node {
         var input = ""
         while let line = readLine(strippingNewline: false) { input += line }
         let steps = try JSONDecoder().decode([[String]].self, from: Data(input.utf8))
+        #if VPHONE_EVENTUALLY
+        if steps.contains(where: { $0[0] == "pump" }) {
+            Motion.current = Motion(root)
+            holdIfPumped(steps[...])
+        }
+        #endif
+        Launch.finish(root)
         var tree = settled(root)
         var trace = Trace(frames: [try Frame(step: 0, tree: tree)])
         try apply(steps, on: root, tree: &tree, trace: &trace)
