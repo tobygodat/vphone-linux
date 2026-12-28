@@ -303,6 +303,15 @@ Copy the archive to a trusted worker. **Import only archives you built and kept 
 
 Use the same host sources, target, Swift toolchain and CPU mode (one or multiple CPUs). The checkout, compiler and cache paths may differ. The first run still compiles your app. Other variants, such as Combine publishers, `@Observable`, `--hot`, packed workers and Maestro, build as usual. This does not populate the Docker or web engine caches.
 
+The apps of a [grid](GRID.md) share one library instead, which holds the host, Combine and Swift itself. To take it along with the most common support modules, such as UIKit and Core Data, make a second archive:
+
+```sh
+./swift-host/cache export --grid grid.zip
+./swift-host/cache import --grid grid.zip
+```
+
+It also has to match the static Swift libraries and the linker. A single check doesn't use it. No release has this archive yet, so `./vphone swift grid` builds the library on its first start.
+
 ### Platform checks
 
 In your app's own files, `#if os(iOS)` and `targetEnvironment(simulator)` are true and `os(Linux)` is false, so the build takes the code you wrote for the iPhone. Swift packages still see Linux.
@@ -527,7 +536,7 @@ Path { path in
 - A line or curve needs a point to start from. One that comes first, or right after `closeSubpath()`, is not drawn.
 - `clockwise: false` runs clockwise on the screen, because it is meant for axes that point up.
 
-`strokedPath` looks like Apple's outline, but its elements, text form and current point are those of the line in the middle, and `contains` ignores dashes and pointed corners. Scaling or turning such an outline, stroking it again or adding it to another path fails the scenario.
+`strokedPath` gives the area that the line covers, as Apple does: scaling, trimming or stroking it again changes that area, not the line in its middle. Its text form has Apple's points for straight lines, while curves become short straight lines. `contains` ignores dashes and pointed corners.
 
 Your own `Shape` and `InsettableShape` types work wherever a built-in shape does. The host asks for the path once the shape's size is known, and again when the size or the view around it changes. `transform`, `scale`, `rotation` and `offset` change the path, so you can still fill the result.
 
@@ -676,7 +685,7 @@ A drag on a view with a gesture scrolls too, unless the gesture takes the finger
 
 A row that scrolls away runs `onDisappear` and leaves the screen, but keeps its `@State`. It runs `onAppear` again when it comes back. These rows and their places agree with recordings from iOS 27.2, with these differences:
 
-- A list on iOS runs `onDisappear` for rows that leave before it builds the new ones. Here the new ones are built first.
+- A list whose rows all have the usual height runs `onDisappear` for rows that leave before it builds the new ones, as on iOS. Lists with other rows build the new ones first here.
 - Rows written one by one, not in a `ForEach`, run their `body` even while out of view. So do all rows of a `ForEach` whose elements are sections, or inside a stack in a row. Their `onAppear` waits.
 - iOS sometimes runs the `body` of a few more rows without showing them.
 - iOS guesses the length of sections it has not shown in a lazy stack. After a jump past them, their rows can be at other places here.
@@ -691,11 +700,13 @@ In **Phone layout**, the picture of a list with rows out of view is one phone sc
 
 `.onAppear` runs its action when a view was not on the previous screen, then builds the screen again. A view that stays, moves in a `ForEach` or gets new values does not appear again. Going Back makes the screen below appear again. The first frame in a trace comes after these actions. If each build shows another new view, the scenario fails.
 
-Actions run in the order recorded on iOS 27.2: later siblings first, and a view after what it holds, unless that includes an `if` or a `ForEach`. After Back, iOS uses another order.
+Actions run in the order recorded on iOS 27.2: later siblings first, and a view after what it holds, unless that includes an `if` or a `ForEach`. When a screen is covered, and after Back, its views go in the order in which they first appeared. Views that an `if` brought in later take the place of those they replaced, and new rows follow the views around them. After an `if` switched, the views behind the last `if` or `ForEach` go last.
 
-`.onDisappear` runs when a view was on the previous screen and no longer is, such as after an `if`, a removed row, Back or a link to another screen. On each screen change, new views appear first, then old ones disappear from first to last. iOS does the same for an `if` or a removed row, but opens and closes screens in other orders.
+`.onDisappear` runs when a view was on the previous screen and no longer is, such as after an `if`, a removed row, Back or a link to another screen. On each screen change, new views appear first, then old ones disappear from first to last. Screens that a navigation stack closes go one after another, each with its tasks.
 
-The first values of every `.onReceive` arrive before any `.onAppear`, where iOS handles both one view at a time. Apple documents none of this, so don't rely on it.
+The first values of an `.onReceive` arrive before any `.onAppear`, except in two places: inside an `if` or a `ForEach`, and around a view that has an `.onAppear` and holds others with actions. There they arrive after the `.onAppear` of the views around them. These orders are those recorded on iOS 27.2. Apple documents none of this, so don't rely on it.
+
+One difference is known: iOS runs the `body` of views in a `ScrollView` before those of its siblings, from last to first. Here they run in the order of the code.
 
 ### Navigate between screens
 
@@ -810,13 +821,13 @@ Run `./swift-host/preview swift-host/examples/Mixer.swift`. Tap **Vocals**, then
 
 `.toolbar` puts items in the bars of the `NavigationStack` around it: see [tabs and tool bars](#tabs-and-tool-bars). **Without one, only `.bottomBar` items show**, at the bottom of the screen or tab, and `.keyboard` items while a field has the focus, as on iOS. A sheet needs its own stack. Earlier versions drew the other items above the content, so a check that taps one now fails and says why. Put the screen in a `NavigationStack`. The buttons run their Swift callbacks.
 
-The labels of `Button`, `NavigationLink` and `Toggle` hold any views, except another control. Checks know such a control by its texts, joined with commas: `Button { } label: { VStack { Text("Top"); Text("under") } }` is `"Top, under"`, as in Apple's accessibility. `expect "under"` finds the text too. A label without any text or symbol has no title, so give the control an `accessibilityLabel` or an `accessibilityIdentifier`.
+The labels of `Button`, `NavigationLink` and `Toggle` hold any views. The label of a button or link may also hold other controls, which take the touches on them, as on iOS; that of a `Toggle` may not. Checks know such a control by its texts, joined with commas: `Button { } label: { VStack { Text("Top"); Text("under") } }` is `"Top, under"`, as in Apple's accessibility. `expect "under"` finds the text too. A label without any text or symbol has no title, so give the control an `accessibilityLabel` or an `accessibilityIdentifier`.
 
 `.onTapGesture { ... }` on a text, a symbol, or an `HStack` of one of each makes it one button. On any other view, its texts stay elements of their own, a tap on any of them runs the action, and controls inside keep their own actions. A button with a gesture on it runs only its own action, and of two gestures the inner one runs. A tap on a text field with a gesture focuses the field and runs the action, while `enter` only types. Checks tap by name. A finger on iOS also hits a small button or tappable text about 12 points away before the view around it. Shapes need an `accessibilityIdentifier` to be tapped.
 
 `.buttonStyle` takes `.bordered`, `.borderedProminent`, `.plain`, `.borderless`, `.automatic` and your own `ButtonStyle` and `PrimitiveButtonStyle` types. They also apply to `NavigationLink`. `configuration.isPressed` is always false, because a check taps at once. With a `PrimitiveButtonStyle`, everything it shows is one button, as on Apple. `.controlSize` does not change buttons.
 
-`Menu` shows its items over the screen when a check taps it. Tapping an item runs its action and closes the menu; `["tap", "vphone.dismiss"]` closes it without a choice. A `Picker`, a `Toggle`, a `Section` and another `Menu` work inside. The chosen item has the value `selected`. Order, sizes and places are those recorded on iOS 27. With a `primaryAction`, a tap runs that and the items can't be reached, because checks have no long press. For the same reason, the items of `.contextMenu` never show.
+`Menu` shows its items over the screen when a check taps it. Tapping an item runs its action and closes the menu; `["tap", "vphone.dismiss"]` closes it without a choice. A `Picker`, a `Toggle`, a `Section` and another `Menu` work inside. The chosen item has the value `selected`. `.menuStyle` takes the system's styles and your own `MenuStyle`; `.menuIndicator` changes nothing on an iPhone. Order, sizes and places are those recorded on iOS 27. With a `primaryAction`, a tap runs that and the items can't be reached, because checks have no long press. For the same reason, the items of `.contextMenu` never show.
 
 `Link` calls the nearest `openURL` action. Without one, a tap changes nothing on the screen, as when iOS leaves the app. `SecureField` works like `TextField`: the drawing shows dots, but **traces hold the text itself**, so don't put real passwords in checks. `TextEditor` has no title, so give it an `accessibilityLabel`. `TextField(axis: .vertical)` grows with its lines. `.onSubmit` runs when a check presses Return with `["submit", "Name"]`. `.submitLabel`, `.autocorrectionDisabled`, `.textInputAutocapitalization`, `.textSelection`, `.scrollDismissesKeyboard` and `.contentShape` compile and change nothing. `.allowsHitTesting(false)` hides the controls inside from checks.
 
@@ -1113,7 +1124,7 @@ Places follow recordings of Apple's simulator. Tapping the selected tab does not
 
 Apps that `import Combine` build unchanged against [an independent module](Combine). It has `@Published` with `$`, subjects, `Just`, `Future`, `sink`, `assign`, `store(in:)`, and the joining, sharing, error and timing operators. A model announces `objectWillChange` before its value changes. Subscribers get values in the order they subscribed.
 
-`.onReceive(publisher) { ... }` subscribes when its view first appears and stops when the view goes away. It keeps its subscription while the view passes the same publisher, and starts again when the view passes a new one. A publisher that has finished, such as `Just`, is heard again each time the screen changes. Values sent by a button action or a timer arrive once that action has ended. A view whose publisher sends something new after every rebuild fails the scenario.
+`.onReceive(publisher) { ... }` subscribes when its view first appears and stops when the view goes away. It keeps its subscription while the view passes the same publisher, and starts again when the view passes a new one. A publisher that has finished, such as `Just`, is heard again each time the body that holds its `.onReceive` runs, except inside an `if` or a `ForEach`. Values sent by a button action or a timer arrive once that action has ended. A view whose publisher sends something new after every rebuild fails the scenario.
 
 **Timing operators run only during `eventually`.** `debounce`, `throttle`, `delay`, `timeout` and `Timer.publish` share a clock that stands still between steps, so a slow machine cannot make a debounce fire early. During `eventually`, due work runs in order of its due time and reads that time as now. In [checks that skip time](#check-a-delayed-update), the next deadline can also come from a task, queue or run-loop timer. `receive(on: DispatchQueue.main)` also needs `eventually`, because plain checks do not run the main queue.
 
@@ -1123,7 +1134,7 @@ Apps that `import Combine` build unchanged against [an independent module](Combi
 
 As on Apple platforms, `import SwiftUI` or `import Foundation` is enough for `ObservableObject`, `@Published` and `@Observable`. Every other Combine name needs `import Combine`. Apps that use neither Combine nor `.onReceive` compile only its small core. An app that uses `dataTaskPublisher` also gets `FoundationNetworking`. Its [requests stay offline](RESOURCES.md#requests-stay-offline) and finish with a `URLError`, unless `--responses` answers them.
 
-The order of values, completions, requests and cancellations matches recordings from an iPhone simulator in [swiftui-reference](https://github.com/tobygodat/swiftui-reference/tree/main/recordings): `CombineOrder`, `CombineEdges` and `CombineEdges2` for about 40 operators, `CombineTiming` for the timing operators, and `ReceiveOrder` and `ReceiveLoops` for `.onReceive`. These differences are known. Some internal type names in `print()` output are shorter here, and the module sends nothing for a request of zero values, where Apple stops the app. After a redraw, a finished publisher is also heard again in child views that Apple would not have rebuilt.
+The order of values, completions, requests and cancellations matches recordings from an iPhone simulator in [swiftui-reference](https://github.com/tobygodat/swiftui-reference/tree/main/recordings): `CombineOrder`, `CombineEdges` and `CombineEdges2` for about 40 operators, `CombineTiming` for the timing operators, and `ReceiveOrder` and `ReceiveLoops` for `.onReceive`. These differences are known. Some internal type names in `print()` output are shorter here, and the module sends nothing for a request of zero values, where Apple stops the app.
 
 ### Forms
 

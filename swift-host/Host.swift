@@ -196,6 +196,7 @@ extension Node {
         var leaf = self
         leaf.disabled = disabled
         if !isControl { leaf.tap = tap }
+        if let content, text.contains(where: { $0.key == "holdsOthers" }) { front = inside(content, after: 0, tap: nil).filter { $0.isControl || $0.tap != nil } + front }
         return behind + [leaf] + front
     }
 }

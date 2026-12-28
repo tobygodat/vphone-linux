@@ -528,6 +528,45 @@ class CombineTests(unittest.TestCase):
                  ["tap", "Letters"], ["expect", "Draft 98"]]
         self.run_app("Loops", LOOPS, {"loops": steps}, "--view", "Loops")
 
+    def test_first_values_come_before_most_appearances(self):
+        """The order is that of a recording from iOS 27.2."""
+        source = """import Combine
+import SwiftUI
+@MainActor let log = Log()
+final class Log { var lines: [String] = [] }
+@MainActor func note(_ line: String) { log.lines.append(line) }
+struct Own: View {
+    var body: some View { Text("own").onAppear { note("own appear") }.onReceive(Just(0)) { _ in note("own receive") } }
+}
+struct Places: View {
+    @State private var count = 0
+    var body: some View {
+        VStack {
+            Text("a").onReceive(Just(0)) { _ in note("a receive") }.onAppear { note("a appear") }
+            Text("b").onAppear { note("b appear") }.onReceive(Just(0)) { _ in note("b receive") }
+            Text("d").onChange(of: count, initial: true) { note("d change") }.onReceive(Just(0)) { _ in note("d receive") }
+            VStack { Text("f") }.onAppear { note("f appear") }.onReceive(Just(0)) { _ in note("f receive") }
+            Own()
+            if count >= 0 { Text("g").onAppear { note("g appear") }.onReceive(Just(0)) { _ in note("g receive") } }
+            Button("Add") { log.lines = []; count += 1 }
+            Report()
+        }
+        .onAppear { note("root appear") }
+        .onReceive(Just(0)) { _ in note("root receive") }
+    }
+}
+struct Report: View {
+    @State private var text = "none"
+    var body: some View { Button("Report") { text = log.lines.joined(separator: ", ") }; Text(text) }
+}
+"""
+        steps = [["tap", "Report"],
+                 ["expect", "own receive, f receive, d receive, b receive, a receive, root appear, root receive, g receive, "
+                            "g appear, own appear, f appear, d change, b appear, a appear"],
+                 ["tap", "Add"], ["tap", "Report"],
+                 ["expect", "f receive, d change, d receive, b receive, a receive, root receive"]]
+        self.run_app("Places", source, {"places": steps}, "--view", "Places")
+
     def test_combine_names_need_the_import(self):
         source = SEARCH.replace("import Combine\n", "")
         error = self.run_app("Missing", source, {"app": [["expect", "Ticks 0"]]}, status=2)

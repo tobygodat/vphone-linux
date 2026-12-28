@@ -45,7 +45,10 @@ extension Path: Equatable, LosslessStringConvertible {
     private var start: CGPoint? { get { content.start } set { content.start = newValue } }
     private var stray: CGPoint? { get { content.stray } set { content.stray = newValue } }
     private(set) var stroke: StrokeStyle? { get { content.stroke } set { content.stroke = newValue } }
-    public private(set) var currentPoint: CGPoint? { get { content.currentPoint } set { content.currentPoint = newValue } }
+    public private(set) var currentPoint: CGPoint? {
+        get { stroke == nil ? content.currentPoint : outlined.currentPoint }
+        set { content.currentPoint = newValue }
+    }
 
     public static func == (a: Path, b: Path) -> Bool { a.content == b.content }
 
@@ -84,7 +87,7 @@ extension Path: Equatable, LosslessStringConvertible {
         if isEmpty { return "inf inf m inf inf l inf inf l inf inf l h" }
         func text(_ points: CGPoint...) -> String { points.map { "\(short($0.x)) \(short($0.y)) " }.joined() }
         func short(_ value: CGFloat) -> String { String(format: "%g", Double(value)) }
-        return elements.map { element in
+        return outlined.elements.map { element in
             switch element {
             case .move(let to): text(to) + "m"
             case .line(let to): text(to) + "l"
@@ -237,17 +240,22 @@ extension Path: Equatable, LosslessStringConvertible {
     public mutating func addPath(_ path: Path, transform: CGAffineTransform = .identity) {
         let path = path.applying(transform)
         if isEmpty { self = path; return }
-        if path.stroke != nil || stroke != nil { Path.refuse("Adding the outline of a stroke to another path") }
+        if path.stroke != nil || stroke != nil {
+            self = outlined
+            return addPath(path.outlined)
+        }
         elements += path.elements
         if let point = path.currentPoint { (start, currentPoint) = (path.start, point) }
     }
 
     public func applying(_ transform: CGAffineTransform) -> Path {
         if transform == .identity { return self }
-        if stroke != nil, transform.a != transform.d || transform.b != 0 || transform.c != 0 || transform.a != 1 {
-            Path.refuse("Scaling or turning the outline of a stroke")
-        }
         var path = self
+        if let stroke {
+            let isEven = (transform.a, transform.b) == (transform.d, -transform.c) || (transform.a, transform.b) == (-transform.d, transform.c)
+            guard isEven else { return outlined.applying(transform) }
+            path.stroke = stroke.scaled(by: Double(hypot(transform.a, transform.b)))
+        }
         path.elements = elements.map { element in
             switch element {
             case .move(let to): .move(to: to.applying(transform))
@@ -260,30 +268,23 @@ extension Path: Equatable, LosslessStringConvertible {
         }
         path.start = start?.applying(transform)
         path.stray = stray?.applying(transform)
-        path.currentPoint = currentPoint?.applying(transform)
+        path.currentPoint = content.currentPoint?.applying(transform)
         return path
     }
     public func offsetBy(dx: CGFloat, dy: CGFloat) -> Path { applying(CGAffineTransform(translationX: dx, y: dy)) }
 
-    /// Drawn like Apple's, but its description and elements are those of the line in the middle.
+    /// Keeps the line in the middle and its style until something needs the area that the stroke covers.
     public func strokedPath(_ style: StrokeStyle) -> Path {
-        if stroke != nil { Path.refuse("The stroke of a stroke") }
-        var path = self
+        var path = outlined
         path.stroke = style
         return path
-    }
-
-    /// The problem is reported with the screen, because a path can be made anywhere.
-    private static func refuse(_ what: String) {
-        guard Thread.isMainThread else { return }
-        MainActor.assumeIsolated { Host.unsupported = "\(what) is not supported." }
     }
 }
 
 private let arc: CGFloat = 0.5522847498
 
 /// A line or a curve with three handles, for measuring.
-private struct Piece {
+struct Piece {
     var points: [CGPoint]
     var startsPart = false
 
@@ -312,7 +313,7 @@ private struct Piece {
 private func mix(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint { CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t) }
 
 extension Path {
-    private var pieces: [Piece] {
+    var pieces: [Piece] {
         var result: [Piece] = []
         var start = CGPoint.zero, at = CGPoint.zero, isNew = true
         func add(_ points: CGPoint...) {
@@ -392,13 +393,13 @@ extension Path {
     public func trimmedPath(from: CGFloat, to: CGFloat) -> Path {
         let (from, to) = (min(max(from, 0), 1), min(max(to, 0), 1))
         if from == 0, to == 1 { return self }
+        if stroke != nil { return outlined.trimmedPath(from: from, to: to) }
         let pieces = pieces
         let lengths = pieces.map { piece in
             zip(piece.spots, piece.spots.dropFirst()).reduce(into: [CGFloat(0)]) { $0.append($0.last! + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y)) }
         }
         let total = lengths.reduce(0) { $0 + $1.last! }
         var path = Path(), done: CGFloat = 0
-        path.stroke = stroke
         for (piece, table) in zip(pieces, lengths) {
             let low = max(0, from * total - done), high = min(table.last!, to * total - done)
             done += table.last!

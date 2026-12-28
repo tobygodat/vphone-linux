@@ -41,6 +41,37 @@ class SwiftNavigation(unittest.TestCase):
         self.assertEqual(len({r["pid"] for r in results}), len(cases))
         return results
 
+    def test_a_function_gives_the_destination(self):
+        self.check({"push": [["tap", "Push"], ["expect", "Number 4"], ["tap", "Back"], ["tap", "Flag"], ["expect", "Plain"]],
+                    "sheet": [["tap", "Sheet"], ["expect", "Shown note"], ["tap", "vphone.dismiss"], ["tap", "Cover"], ["expect", "Plain"]]}, r"""
+struct Note: Identifiable { let id: String }
+struct Root: View {
+    @State private var path: [Int] = []
+    @State private var note: Note?
+    @State private var isPushed = false
+    @State private var isCovered = false
+    var body: some View {
+        NavigationStack(path: $path) {
+            VStack {
+                Button("Push") { path = [4] }
+                Button("Flag") { isPushed = true }
+                Button("Sheet") { note = Note(id: "note") }
+                Button("Cover") { isCovered = true }
+            }
+            .navigationDestination(for: Int.self, destination: number)
+            .navigationDestination(isPresented: $isPushed, destination: plain)
+            .sheet(item: $note, content: shown)
+            .fullScreenCover(isPresented: $isCovered, content: plain)
+        }
+    }
+    @ViewBuilder func number(_ value: Int) -> some View {
+        if value > 3 { Text("Number \(value)") } else { Text("Small") }
+    }
+    @ViewBuilder func shown(_ note: Note) -> some View { Text("Shown \(note.id)") }
+    func plain() -> some View { Text("Plain") }
+}
+""")
+
     def test_rows_keep_orders_but_pop_discards_draft(self):
         cases = json.loads((DARKROOM / "checks.json").read_text())
         result, = self.check(cases)
@@ -290,6 +321,53 @@ struct Page: View {
         NavigationLink("Next", value: "next")
         Button("Close") { dismiss() }
         Button("Home") { path = NavigationPath() }
+    }
+}
+""")
+
+    def test_a_screen_goes_and_returns_in_apples_order(self):
+        """The orders are those of a recording from iOS 27.2."""
+        still = "root e item2 item1 d no c b row a"
+        shown = "root item2 item1 d yes c b row a e"
+        added = "root item3 e item2 item1 d no c b row a"
+        def order(line, sign): return " ".join(sign + name for name in line.split())
+        trip = [["tap", "Clear"], ["tap", "Open"], ["tap", "Back"], ["tap", "Report"]]
+        def after(line): return ["expect", f"log {order(line, '-')} {order(line, '+')}"]
+        self.check({
+            "still": [["tap", "Report"], ["expect", f"log {order(still, '+')}"], *trip, after(still), *trip, after(still)],
+            "shown": [["tap", "Show"], *trip, after(shown)],
+            "added": [["tap", "Append"], *trip, after(added)],
+        }, """
+final class Log { var lines: [String] = [] }
+@MainActor let log = Log()
+struct Mark: View {
+    let name: String
+    init(_ name: String) { self.name = name }
+    var body: some View { Text(name).onAppear { log.lines.append("+" + name) }.onDisappear { log.lines.append("-" + name) } }
+}
+struct Root: View {
+    @State private var shown = false
+    @State private var numbers = [1, 2]
+    @State private var text = ""
+    var body: some View {
+        VStack {
+            Text(text)
+            Button("Clear") { log.lines = [] }
+            Button("Report") { text = (["log"] + log.lines).joined(separator: " ") }
+            Button("Show") { shown.toggle() }
+            Button("Append") { numbers.append(numbers.count + 1) }
+            NavigationStack {
+                VStack {
+                    NavigationLink("Open") { Text("Detail") }
+                    Mark("a")
+                    HStack { Mark("b"); Mark("c") }.onAppear { log.lines.append("+row") }.onDisappear { log.lines.append("-row") }
+                    if shown { Mark("yes") } else { Mark("no") }
+                    Mark("d")
+                    ForEach(numbers, id: \\.self) { Mark("item\\($0)") }
+                    Mark("e")
+                }.onAppear { log.lines.append("+root") }.onDisappear { log.lines.append("-root") }
+            }
+        }
     }
 }
 """)

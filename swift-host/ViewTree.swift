@@ -12,6 +12,14 @@ enum Identity: Hashable {
     case beside
     case presented(AnyHashable)
 
+    /// Whether it only sets what a modifier adds apart from its view.
+    var isModifier: Bool {
+        switch self {
+        case .receiver, .appear, .beside: true
+        default: false
+        }
+    }
+
     #if VPHONE_EVENTUALLY
     /// Whether views at this place can come and go.
     var isChosen: Bool {
@@ -22,25 +30,6 @@ enum Identity: Hashable {
     }
     #endif
 }
-
-#if VPHONE_COMBINE
-struct Place {
-    private let path: [Identity]
-    private let depth: Int
-
-    init(_ path: [Identity]) {
-        self.path = path
-        depth = path.count { if case .view = $0 { true } else { false } }
-    }
-
-    /// Whether this view's action runs before that of a view built later. A parent's body goes before its child
-    /// views' bodies. In one body the last of several siblings goes first, and a view before its container.
-    func runsBefore(later: Place) -> Bool {
-        if depth != later.depth { return depth < later.depth }
-        return path.count > later.path.count && path.starts(with: later.path)
-    }
-}
-#endif
 
 /// What a view asks to happen once the screen is built.
 struct Report {
@@ -61,19 +50,92 @@ struct Reporter {
     let place: [Identity]
     let report: Report
 
+    /// Whether this is around the same view as the other, only further out.
+    static func isAround(_ place: [Identity], _ other: [Identity]) -> Bool {
+        other.count > place.count && other[place.count...].allSatisfy(\.isModifier) && other.starts(with: place)
+    }
+
+    static func choices(_ place: [Identity]) -> Int {
+        place.count { if case .branch = $0 { true } else if case .item = $0 { true } else { false } }
+    }
+
     /// Whether this view hears of a change before the other. What an `if` or a `ForEach` holds goes last. Before
     /// that, a view goes after what it holds, and the last of several siblings goes first.
     func updates(before other: Reporter) -> Bool {
-        func choices(_ place: [Identity]) -> Int {
-            place.count { if case .branch = $0 { true } else if case .item = $0 { true } else { false } }
-        }
-        let (mine, others) = (choices(place), choices(other.place))
+        let (mine, others) = (Self.choices(place), Self.choices(other.place))
         if mine != others { return mine < others }
         for (a, b) in zip(place, other.place) where a != b {
             if case .position(let a) = a, case .position(let b) = b { return a > b }
             return false
         }
         return report.outerFirst && other.report.outerFirst ? place.count < other.place.count : place.count > other.place.count
+    }
+}
+
+/// The order in which the views of each navigation screen go when another screen covers it, and when it comes back. That is
+/// the order in which they first appeared, except for what came later.
+struct Arrivals {
+    private var screens: [[Identity]: [[Identity]]] = [:]
+
+    private static func screen(_ place: [Identity]) -> [Identity]? {
+        place.lastIndex { if case .screen = $0 { true } else { false } }.map { Array(place[...$0]) }
+    }
+
+    /// Takes the views on show, in the order in which they would appear now.
+    mutating func note(_ views: some Sequence<Reporter>) {
+        var found: [[Identity]: [[Identity]]] = [:]
+        for view in views { if let screen = Self.screen(view.place) { found[screen, default: []].append(view.place) } }
+        for (screen, places) in found {
+            guard let known = screens[screen] else {
+                screens[screen] = places
+                continue
+            }
+            if known.count == places.count, Set(known) == Set(places) { continue }
+            screens[screen] = Self.merge(places, into: known)
+        }
+    }
+
+    private static func merge(_ places: [[Identity]], into known: [[Identity]]) -> [[Identity]] {
+        var result = known, old = Set(known), isSwitched = false
+        for place in places where !old.contains(place) {
+            old.insert(place)
+            let last = place.lastIndex { if case .branch = $0 { true } else if case .item = $0 { true } else { false } }
+            if let last, case .branch(let isTrue) = place[last],
+               let index = result.firstIndex(where: { $0.starts(with: place[..<last] + [.branch(!isTrue)]) }) {
+                // The other views of an `if` take the place of those they replace.
+                result.insert(place, at: index)
+                isSwitched = true
+            } else if last != nil {
+                // A new row follows the views around it.
+                let around = result.lastIndex { place.starts(with: $0) }
+                result.insert(place, at: around.map { $0 + 1 } ?? 0)
+            } else {
+                result.append(place)
+            }
+        }
+        let now = Set(places)
+        result.removeAll { !now.contains($0) }
+        guard isSwitched, let first = places.firstIndex(where: { Reporter.choices($0) > 0 }) else { return result }
+        // What follows the last `if` or `ForEach` of the screen goes last then.
+        let after = Set(places[..<first].filter { place in !places[first...].contains { $0.starts(with: place) } })
+        return result.filter { !after.contains($0) } + result.filter { after.contains($0) }
+    }
+
+    mutating func forget(_ screen: [Identity]) {
+        screens = screens.filter { !$0.key.starts(with: screen) }
+    }
+
+    /// Puts the views of each screen in this order.
+    func sorted(_ views: [Reporter]) -> [Reporter] {
+        var result = views
+        for (screen, places) in screens {
+            let indices = views.indices.filter { Self.screen(views[$0].place) == screen }
+            if indices.count < 2 { continue }
+            let ranks = Dictionary(places.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+            let ordered = indices.sorted { (ranks[views[$0].place] ?? .max, $0) < (ranks[views[$1].place] ?? .max, $1) }
+            for (index, from) in zip(indices, ordered) { result[index] = views[from] }
+        }
+        return result
     }
 }
 
@@ -418,6 +480,9 @@ private final class ViewRecord<V: View>: Record {
     /// The places of tabs and navigation screens that are built but not on show, and of those that came back since the
     /// last actions.
     private var hiddenPlaces: Set<[Identity]> = [], returnedPlaces: Set<[Identity]> = []
+    /// The screens that navigation stacks closed since the last actions ran, from the root up.
+    var poppedScreens: [[Identity]] = []
+    private var arrivals = Arrivals()
     /// Places in navigation stacks where another screen took over since the last actions ran.
     var replacedScreens: Set<[Identity]> = []
     /// Set once a view is a slider, stepper or picker.
@@ -457,7 +522,7 @@ private final class ViewRecord<V: View>: Record {
     #if VPHONE_COMBINE
     let receivers = Receivers()
 
-    func report(_ receiver: any Subscribing) { reports.receivers.append((Place(path), receiver)) }
+    func report(_ receiver: any Subscribing) { reports.receivers.append((path, receiver)) }
     #endif
 
     func skips(_ rows: RowShowing) {
@@ -471,7 +536,7 @@ private final class ViewRecord<V: View>: Record {
         for _ in 0..<50 {
             if windowing == nil { screenNodes = root.nodes }
             let settled = windowing?.settle(root.nodes)
-            if let settled { (screenNodes, hidden) = settled }
+            if let settled { (screenNodes, hidden) = settled } else if let left = windowing?.left, !left.isEmpty { leave(left) }
             // Rows inside a reader that still waits are not built, so after a while the reader goes first.
             unsettled = windowing == nil || settled != nil ? 0 : unsettled + 1
             if unsettled == 0 || unsettled > 2, geometry?.settle(root.nodes) != true, unsettled == 0 { return }
@@ -479,6 +544,17 @@ private final class ViewRecord<V: View>: Record {
             construct()
         }
         Host.unsupported = "The rows in view or the content of a GeometryReader never settle."
+    }
+
+    /// Rows that scroll out of view are gone before the new ones are built.
+    private func leave(_ places: Set<[Identity]>) {
+        let gone = shown.filter { places.contains($0.place) }
+        if gone.isEmpty { return }
+        shown.removeAll { places.contains($0.place) }
+        let isInBody = Host.buildingBody
+        Host.buildingBody = false
+        for view in gone { view.report.disappear?() }
+        Host.buildingBody = isInBody
     }
 
     /// Marks the views whose reads are out of date. Returns whether the app's main thread changed anything.
@@ -525,12 +601,16 @@ private final class ViewRecord<V: View>: Record {
             cause = "A view changes a value each time it is built"
             var again = false
             #if VPHONE_COMBINE
-            if receivers.subscribe(reports.receivers, showing: screenNodes) {
+            receivers.hasReceived = false
+            #endif
+            let acted = runAppearing()
+            #if VPHONE_COMBINE
+            if receivers.hasReceived {
                 again = true
                 cause = "onReceive gets a new value each time the view is built"
             }
             #endif
-            if runAppearing(), !again {
+            if acted, !again {
                 again = true
                 cause = "onAppear, onDisappear, onChange or onPreferenceChange changes the views each time it runs"
             }
@@ -558,7 +638,18 @@ private final class ViewRecord<V: View>: Record {
     /// Runs the actions of views that were not on the previous screen, then of those that left it.
     private func runAppearing() -> Bool {
         let appearing = hidden.isEmpty ? reports.appearing : reports.appearing.filter { !hidden.contains($0.place) }
-        guard !appearing.isEmpty || !shown.isEmpty else { return false }
+        let popped = poppedScreens
+        poppedScreens = []
+        #if VPHONE_COMBINE
+        var waiting = receivers.waiting(reports.receivers)
+        let isReceiving = !waiting.isEmpty
+        // The last action of these hands over what they sent meanwhile.
+        var others = isReceiving ? waiting.count + 1 : 0
+        #else
+        let isReceiving = false
+        var others = 0
+        #endif
+        guard !appearing.isEmpty || !shown.isEmpty || isReceiving else { return false }
         var before: [[Identity]: Report] = [:]
         for view in shown { before[view.place] = view.report }
         let now = Set(appearing.map(\.place))
@@ -577,7 +668,11 @@ private final class ViewRecord<V: View>: Record {
             }
         }
         var changes: [(view: Reporter, action: () -> Void)] = []
-        var actions: [() -> Void] = [], returning: [Reporter] = []
+        var actions: [(place: [Identity], run: () -> Void)] = [], returning: [Reporter] = []
+        var hasNew = false
+        #if VPHONE_COMBINE
+        func receive(_ receiver: any Subscribing) -> () -> Void { { [receivers] in receivers.start(receiver) } }
+        #endif
         let back = returnedPlaces
         returnedPlaces = []
         for view in appearing.reversed() {
@@ -586,10 +681,34 @@ private final class ViewRecord<V: View>: Record {
             } else if view.report.outerFirst, !view.report.appearsInOrder {
                 if let action = view.report.appear { changes.append((view, action)) }
             } else if let action = view.report.appear, !isReplaced(view) {
-                if Self.isInside(back, view) { returning.append(view) } else { actions.append(action) }
+                hasNew = true
+                if Self.isInside(back, view) { returning.append(view) } else { actions.append((view.place, action)) }
             }
         }
-        actions += Self.innerFirst(returning).compactMap(\.report.appear)
+        #if VPHONE_COMBINE
+        // An `onReceive` counts as a change. Two kinds of new ones wait for `onAppear`: one around a view that has an action
+        // of its own and holds others with actions, and one inside an `if` or a `ForEach`.
+        if !actions.isEmpty, waiting.contains(where: \.receiver.isNew) {
+            waiting.removeAll { place, receiver in
+                guard receiver.isNew, let last = actions.lastIndex(where: { Reporter.isAround(place, $0.place) }),
+                      appearing.contains(where: { $0.place.starts(with: place) && !Reporter.isAround(place, $0.place) && $0.place != place }) else { return false }
+                actions.insert((place, receive(receiver)), at: last + 1)
+                return true
+            }
+            let inside = waiting.filter { $0.receiver.isNew && Reporter.choices($0.place) > 0 }.map { Reporter(place: $0.place, report: Report()) }
+                .sorted { $0.updates(before: $1) }
+            for view in inside {
+                let receiver = waiting.remove(at: waiting.firstIndex { $0.place == view.place }!).receiver
+                let index = actions.firstIndex { !view.place.starts(with: $0.place) || $0.place == view.place || Reporter.isAround($0.place, view.place) } ?? actions.count
+                actions.insert((view.place, receive(receiver)), at: index)
+            }
+        }
+        let received = waiting.map { place, receiver in (view: Reporter(place: place, report: Report()), action: receive(receiver)) }
+        if !isGoingBack { changes += received }
+        #endif
+        if hasNew { arrivals.note(appearing.reversed()) }
+        var acting = actions.map(\.run)
+        acting += Self.innerFirst(arrivals.sorted(returning)).compactMap(\.report.appear)
         if changes.count > 1 {
             // Preferences come before anything else.
             changes = [true, false].flatMap { first in
@@ -597,26 +716,46 @@ private final class ViewRecord<V: View>: Record {
             }
         }
         let left = shown.filter { !now.contains($0.place) && !isReplaced($0) }
-        let gone = (left.filter { !Self.isInside(hiddenPlaces, $0) }
-            + Self.innerFirst(left.reversed().filter { Self.isInside(hiddenPlaces, $0) })).compactMap(\.report.disappear)
-        let changing = changes.map(\.action)
-        actions = isGoingBack ? actions + changing : changing + actions
+        func isPopped(_ view: Reporter) -> Bool { popped.contains { view.place.starts(with: $0) } }
+        var gone = (left.filter { !Self.isInside(hiddenPlaces, $0) && !isPopped($0) }
+            + Self.innerFirst(arrivals.sorted(left.reversed().filter { Self.isInside(hiddenPlaces, $0) && !isPopped($0) }))).compactMap(\.report.disappear)
+        // Each screen that a stack closes goes on its own, with its tasks. Those below the top one go before others appear.
+        var covered: [() -> Void] = []
+        for (index, screen) in popped.enumerated() {
+            let views = Self.innerFirst(left.reversed().filter { $0.place.starts(with: screen) }).compactMap(\.report.disappear)
+            if views.isEmpty { continue }
+            let leaves: [() -> Void] = [{ [tasks] in tasks.cancel() }] + views
+            others += 1
+            arrivals.forget(screen)
+            if index < popped.count - 1 { covered += leaves } else { gone += leaves }
+        }
+        var changing = changes.map(\.action)
+        #if VPHONE_COMBINE
+        if isReceiving { changing.append { [receivers] in receivers.deliver() } }
+        if isGoingBack { covered = received.map(\.action) + covered }
+        #endif
+        acting = isGoingBack ? covered + acting + changing : changing + covered + acting
         #if VPHONE_EVENTUALLY
-        if let animation = Motion.current?.leaving { gone.forEach { Animation.finish(animation, removed: true, $0) } } else { actions += gone }
+        if let animation = Motion.current?.leaving { gone.forEach { Animation.finish(animation, removed: true, $0) } } else { acting += gone }
         #else
-        actions += gone
+        acting += gone
         #endif
         (shown, isGoingBack) = (appearing, false)
-        for action in actions { action() }
-        return !actions.isEmpty
+        for action in acting { action() }
+        #if VPHONE_COMBINE
+        if isReceiving { receivers.deliver() }
+        #endif
+        return acting.count > others
     }
 
     private static func isInside(_ places: Set<[Identity]>, _ view: Reporter) -> Bool { places.contains { view.place.starts(with: $0) } }
 
-    /// Puts each view after all that it holds, as iOS does when a tab or screen is hidden or comes back.
+    /// Puts each view after the navigation screens that it holds, as iOS does when a tab or screen is hidden or comes back.
     private static func innerFirst(_ views: [Reporter]) -> [Reporter] {
         var result: [Reporter] = []
-        for view in views { result.insert(view, at: result.firstIndex { view.place.starts(with: $0.place) } ?? result.count) }
+        for view in views { result.insert(view, at: result.firstIndex {
+            view.place.starts(with: $0.place) && view.place[$0.place.count...].contains { if case .screen = $0 { true } else { false } }
+        } ?? result.count) }
         return result
     }
 
@@ -633,11 +772,20 @@ private final class ViewRecord<V: View>: Record {
         var nodes = content()
         for index in nodes.indices { nodes[index].appears = AppearMark(path, nodes[index].appears) }
         let report = report()
+        if report.outerFirst, !report.appearsInOrder {
+            // As on Apple, `onPreferenceChange` lets the actions around its view go before those of the views inside.
+            let inside = reports.appearing[start...]
+            let own = inside.filter { Reporter.isAround(path, $0.place) }
+            if own.count < inside.count {
+                reports.appearing.replaceSubrange(start..., with: inside.filter { !Reporter.isAround(path, $0.place) } + own)
+                choices += 1
+            }
+        }
         var index = first || choices == before ? start : reports.appearing.count
         if index > start, !report.outerFirst {
             // The same view's inner modifiers go first.
             while index > start, reports.appearing[index - 1].place.starts(with: path),
-                  reports.appearing[index - 1].place.dropFirst(path.count).allSatisfy({ $0 == .appear }) { index -= 1 }
+                  reports.appearing[index - 1].place.dropFirst(path.count).allSatisfy(\.isModifier) { index -= 1 }
         }
         reports.appearing.insert(Reporter(place: path, report: report), at: index)
         return nodes

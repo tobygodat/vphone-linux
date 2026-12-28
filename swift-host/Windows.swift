@@ -187,6 +187,8 @@ struct Holding: RowPlacement {
             return (shown[index], spot)
         }
     }
+    /// Whether it is a list whose rows are all as long as the ones not seen yet count.
+    var hasEqualRows: Bool { isList && spots.allSatisfy { abs($0.end - $0.start - ListBox.row) < 0.01 } }
     func shows(_ spot: Spot, from first: Double? = nil) -> Bool {
         let beginning = first ?? spot.start
         return spot.end > beginning && spot.end > start + 0.01 && beginning < end - 0.01
@@ -226,6 +228,7 @@ extension Node {
     /// How often the current screen was placed.
     private var passes = 0
     private(set) var isDue = false
+    private(set) var left: Set<[Identity]> = []
     private(set) var isLazyStack = false
 
     static func of(_ tree: ViewTree) -> Windows {
@@ -285,6 +288,7 @@ extension Node {
 
     func settle(_ nodes: [Node]) -> (nodes: [Node], hidden: Set<[Identity]>)? {
         isDue = false
+        left = []
         var scenery = Scenery(nodes, finding: request?.id, in: request?.spot)
         if let request, request.id == nil {
             if let scroll = scenery.scrolls.first(where: { $0.spot === request.spot }) {
@@ -362,7 +366,15 @@ extension Node {
             rows.want(wanted, besides: extents, isSlow: passes > 10)
         }
         passes += 1
-        guard !isMissing, !isNested else { return nil }
+        guard !isMissing, !isNested else {
+            // Later passes and rows of other lengths could still bring a row back.
+            if passes == 1, !isNested, hiding.values.allSatisfy(\.hasEqualRows) {
+                var (hidden, kept): (Set<[Identity]>, Set<[Identity]>) = ([], [])
+                _ = Self.prune(nodes, hiding, &hidden, &kept)
+                left = hidden.subtracting(kept)
+            }
+            return nil
+        }
         passes = 0
         finishRequest()
         marks = [:]

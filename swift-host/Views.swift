@@ -301,6 +301,8 @@ final class ScrollSpot {
     var isLazyStack: Bool { get }
     /// The screen without the views out of view, and the places of those. nil if rows have to be built first.
     func settle(_ nodes: [Node]) -> (nodes: [Node], hidden: Set<[Identity]>)?
+    /// After `settle` found that rows are missing, the places in the rows that left the view for sure.
+    var left: Set<[Identity]> { get }
     /// Whether something scrolled since `settle`.
     var isDue: Bool { get }
     /// How far the largest list or scroll view is scrolled. nil without one.
