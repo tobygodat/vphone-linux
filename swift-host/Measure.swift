@@ -230,6 +230,24 @@ protocol RowPlacement {}
     /// From the top to the baseline of the first or last text inside, or nil without one.
     func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? { nil }
 
+    /// Whether this view or one inside has a guide of the app's own.
+    var isGuided: Bool { false }
+    /// Where the app put a line of this view, from the top or the leading edge. nil without a guide for it.
+    func guide(_ line: Line, _ isAcross: Bool, _ width: Double?, _ height: Double?) -> Double? { nil }
+
+    final func line(_ line: Line, _ isAcross: Bool, _ width: Double?, _ height: Double?) -> Double {
+        if isGuided, let place = guide(line, isAcross, width, height) { return place }
+        if let own = line.own { return own.place(in: self, width, height) }
+        let size = size(width, height), long = isAcross ? size.width : size.height
+        return switch line.name {
+        case "leading", "top": 0
+        case "center": long / 2
+        case "firstTextBaseline": baseline(width, height, last: false) ?? long
+        case "lastTextBaseline": baseline(width, height, last: true) ?? long
+        default: long
+        }
+    }
+
     /// The IDs of the node, for a scroll reader that looks for one.
     var cell: Cell?
 
@@ -249,9 +267,22 @@ protocol RowPlacement {}
         return size
     }
 
-    fileprivate func center(_ child: Sized, in box: Box, _ width: Double?, _ height: Double?, _ alignment: (Double, Double), _ scene: Scenery) {
-        let own = child.size(width, height)
-        child.put(box.x + (box.width - own.width) * alignment.0, box.y + (box.height - own.height) * alignment.1, width, height, in: scene)
+    /// Where a view starts in a box, so that their lines meet. `host` is the view that the box belongs to, if it may have guides.
+    fileprivate func start(
+        _ child: Sized, in own: Size, _ width: Double?, _ height: Double?, _ alignment: Alignment, by host: Sized? = nil
+    ) -> (Double, Double) {
+        let size = child.size(width, height)
+        func start(_ line: Line, _ isAcross: Bool, _ spare: Double, _ part: Double) -> Double {
+            guard child.isGuided || host?.isGuided == true || line.own != nil else { return spare * part }
+            return (host ?? BlankBox(own)).line(line, isAcross, own.width, own.height) - child.line(line, isAcross, width, height)
+        }
+        return (start(alignment.horizontal.line, true, own.width - size.width, alignment.part.0),
+                start(alignment.vertical.line, false, own.height - size.height, alignment.part.1))
+    }
+    fileprivate func center(_ child: Sized, in box: Box, _ width: Double?, _ height: Double?, _ alignment: Alignment, _ scene: Scenery,
+                            by host: Sized? = nil) {
+        let start = start(child, in: Size(width: box.width, height: box.height), width, height, alignment, by: host)
+        child.put(box.x + start.0, box.y + start.1, width, height, in: scene)
     }
 }
 
@@ -279,7 +310,7 @@ protocol RowPlacement {}
     private(set) var roof = 0.0
 
     /// Whether views hear where they are. Scrolling places the screen several times before it is right.
-    fileprivate let tells: Bool
+    let tells: Bool
 
     init(_ nodes: [Node], finding id: AnyHashable?, tells: Bool = false) {
         (sought, self.tells) = (id, tells)
@@ -309,6 +340,23 @@ protocol RowPlacement {}
         let bottom = abs(box.y + box.height - safe.y - safe.height) < 1 ? Self.screen.height : box.y + box.height
         return Box(x: box.x, y: top, width: box.width, height: bottom - top)
     }
+}
+
+/// The box around an aligned view, for the usual place of a line in it.
+private final class BlankBox: Sized {
+    let own: Size
+    init(_ own: Size) { self.own = own }
+    override func measure(_ width: Double?, _ height: Double?) -> Size { own }
+}
+
+/// A view that was already offered its room.
+private final class OfferedBox: Sized {
+    let view: Sized, width, height: Double?
+    init(_ view: Sized, _ width: Double?, _ height: Double?) { (self.view, self.width, self.height) = (view, width, height) }
+    override var isGuided: Bool { view.isGuided }
+    override func measure(_: Double?, _: Double?) -> Size { view.size(width, height) }
+    override func baseline(_: Double?, _: Double?, last: Bool) -> Double? { view.baseline(width, height, last: last) }
+    override func guide(_ line: Line, _ isAcross: Bool, _: Double?, _: Double?) -> Double? { view.guide(line, isAcross, width, height) }
 }
 
 private final class SpacerBox: Sized {
@@ -474,7 +522,7 @@ private final class PageBox: Sized {
     }
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
         let own = size(width, height)
-        center(page, in: Box(x: x, y: y, width: own.width, height: own.height), own.width, own.height, (0.5, 0.5), scene)
+        center(page, in: Box(x: x, y: y, width: own.width, height: own.height), own.width, own.height, .center, scene)
     }
 }
 
@@ -513,9 +561,9 @@ private final class FieldBox: Sized {
 }
 
 /// A view that proposes something of its own to the one inside, and puts it somewhere in its box.
-private class Around: Sized {
+class Around: Sized {
     let child: Sized
-    var alignment = (0.0, 0.0)
+    var alignment = Alignment.topLeading
     init(_ child: Sized) {
         self.child = child
         super.init()
@@ -530,14 +578,19 @@ private class Around: Sized {
         let own = size(width, height), (w, h) = inner(width, height)
         center(child, in: Box(x: x, y: y, width: own.width, height: own.height), w, h, alignment, scene)
     }
-    /// How far the child starts below the top.
-    func above(_ width: Double?, _ height: Double?) -> Double {
+    /// Where the child starts.
+    func start(_ width: Double?, _ height: Double?) -> (Double, Double) {
         let (w, h) = inner(width, height)
-        return (size(width, height).height - child.size(w, h).height) * alignment.1
+        return start(child, in: size(width, height), w, h, alignment)
+    }
+    override var isGuided: Bool { child.isGuided }
+    override func guide(_ line: Line, _ isAcross: Bool, _ width: Double?, _ height: Double?) -> Double? {
+        let (w, h) = inner(width, height)
+        return child.guide(line, isAcross, w, h).map { $0 + (isAcross ? start(width, height).0 : start(width, height).1) }
     }
     override final func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? {
         let (w, h) = inner(width, height)
-        return child.baseline(w, h, last: last).map { $0 + above(width, height) }
+        return child.baseline(w, h, last: last).map { $0 + start(width, height).1 }
     }
 }
 
@@ -560,7 +613,7 @@ private final class PaddingBox: Around {
         let (w, h) = inner(width, height)
         child.put(x + leading, y + top, w, h, in: scene)
     }
-    override func above(_ width: Double?, _ height: Double?) -> Double { top }
+    override func start(_ width: Double?, _ height: Double?) -> (Double, Double) { (leading, top) }
 }
 
 private final class FrameBox: Around {
@@ -568,7 +621,7 @@ private final class FrameBox: Around {
     init(_ child: Sized, _ width: Double?, _ height: Double?, _ alignment: Alignment) {
         (self.width, self.height) = (width, height)
         super.init(child)
-        self.alignment = alignment.part
+        self.alignment = alignment
         if height != nil { ends = (.box, .box) }
     }
     override func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) { (self.width ?? width, self.height ?? height) }
@@ -583,7 +636,7 @@ private final class LimitsBox: Around {
     init(_ child: Sized, _ limits: [Double?], _ alignment: Alignment) {
         self.limits = limits
         super.init(child)
-        self.alignment = alignment.part
+        self.alignment = alignment
     }
     override func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) {
         func proposal(_ size: Double?, _ first: Int) -> Double? {
@@ -630,6 +683,7 @@ private final class FixedBox: Around {
 /// A step that tells an object where the view is, or changes `spaces` for the views inside.
 @MainActor class Placing: PlaceMark {
     func place(_ box: Box, in scene: Scenery) {}
+    func box(_ child: Sized) -> Sized { MarkBox(child, self) }
 }
 
 /// The name of the space of every scroll view.
@@ -656,13 +710,13 @@ private final class BesideBox: Around {
     init(_ child: Sized, _ other: Sized, _ alignment: Alignment, isBehind: Bool) {
         (self.other, self.isBehind) = (other, isBehind)
         super.init(child)
-        self.alignment = alignment.part
+        self.alignment = alignment
     }
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
         let own = size(width, height)
         func placeOther() {
             let outer = (scene.scrolls, scene.holdings)
-            center(other, in: Box(x: x, y: y, width: own.width, height: own.height), own.width, own.height, alignment, scene)
+            center(other, in: Box(x: x, y: y, width: own.width, height: own.height), own.width, own.height, alignment, scene, by: OfferedBox(child, width, height))
             (scene.scrolls, scene.holdings) = outer
         }
         if isBehind { placeOther() }
@@ -735,7 +789,7 @@ private final class BadgedBox: Around {
     init(_ child: Sized, _ badge: Size) {
         self.badge = badge
         super.init(child)
-        alignment = (0, 0.5)
+        alignment = .leading
     }
     override func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) { (width.map { max(0, $0 - badge.width - 8) }, height) }
     override func measure(_ width: Double?, _ height: Double?) -> Size {
@@ -749,7 +803,7 @@ private final class ButtonBox: Around {
     init(_ child: Sized, isBordered: Bool, isCircle: Bool, isFull: Bool) {
         (self.isBordered, self.isCircle, self.isFull) = (isBordered, isCircle, isFull)
         super.init(child)
-        alignment = (0.5, 0.5)
+        alignment = .center
         if isBordered { ends = (.box, .box) }
     }
     override func inner(_ width: Double?, _ height: Double?) -> (Double?, Double?) {
@@ -769,9 +823,14 @@ final class StackBox: Sized {
     let isRow: Bool, children: [Sized], gaps: [Double], alignment: Double
     /// Whether a row aligns the first or the last baselines of its texts instead of a side.
     let last: Bool?
+    /// The line on which the children meet, if one of them may have it anywhere.
+    private let line: Line?
+    private let hasGuides: Bool
     private var plans: [[Double?]: [Double?]] = [:]
 
-    init(isRow: Bool, _ children: [Sized], gap: Double?, alignment: Double, last: Bool? = nil) {
+    init(isRow: Bool, _ children: [Sized], gap: Double?, alignment: Double, last: Bool? = nil, line: Line? = nil) {
+        hasGuides = children.contains(where: \.isGuided)
+        self.line = last.map { Line($0 ? "lastTextBaseline" : "firstTextBaseline") } ?? (hasGuides || line?.own != nil ? line : nil)
         (self.isRow, self.children, self.alignment, self.last) = (isRow, children, alignment, last)
         gaps = zip(children, children.dropFirst()).map { first, second in
             gap ?? (!isRow ? EdgeKind.gap(first.ends.1, second.ends.0) : first.ends.1.isEmpty || second.ends.0.isEmpty ? 0 : 8)
@@ -813,23 +872,30 @@ final class StackBox: Sized {
         var (long, wide) = (gaps.reduce(0, +), 0.0)
         let shares = proposals(along, across), sizes = zip(children, shares).map { ask($0, $1, across) }
         for size in sizes { (long, wide) = (long + size.0, max(wide, size.1)) }
-        if last != nil, !sizes.isEmpty {
+        if line != nil, !sizes.isEmpty {
             let bases = bases(shares, across, sizes)
             wide = bases.max()! + zip(sizes, bases).map { $0.1 - $1 }.max()!
         }
         return isRow ? Size(width: long, height: wide) : Size(width: wide, height: long)
     }
 
-    /// The baseline of each child in a row, or its lower edge if it has no text.
+    /// Where the line is in each child.
     private func bases(_ shares: [Double?], _ across: Double?, _ sizes: [(Double, Double)]) -> [Double] {
-        children.indices.map { children[$0].baseline(shares[$0], across, last: last!) ?? sizes[$0].1 }
+        children.indices.map { isRow ? children[$0].line(line!, false, shares[$0], across) : children[$0].line(line!, true, across, shares[$0]) }
     }
 
     /// How far each child starts from the top of a row or the leading edge of a column.
     private func tops(_ shares: [Double?], _ across: Double?, _ sizes: [(Double, Double)], _ own: Size) -> [Double] {
-        guard last != nil else { return sizes.map { ((isRow ? own.height : own.width) - $0.1) * alignment } }
+        guard line != nil else { return sizes.map { ((isRow ? own.height : own.width) - $0.1) * alignment } }
         let bases = bases(shares, across, sizes)
         return bases.map { (bases.max() ?? 0) - $0 }
+    }
+
+    override var isGuided: Bool { hasGuides }
+    override func guide(_ line: Line, _ isAcross: Bool, _ width: Double?, _ height: Double?) -> Double? {
+        hasGuides ? line.together(zip(children, spots(width, height)).compactMap { child, spot in
+            child.guide(line, isAcross, spot.width, spot.height).map { $0 + (isAcross ? spot.x : spot.y) }
+        }) : nil
     }
 
     /// The highest first baseline, or the lowest last one.
@@ -846,41 +912,60 @@ final class StackBox: Sized {
         return last ? found.max() : found.min()
     }
 
-    override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
+    /// Where each child starts, and what it is offered.
+    func spots(_ width: Double?, _ height: Double?) -> [(x: Double, y: Double, width: Double?, height: Double?)] {
         let (along, across) = isRow ? (width, height) : (height, width)
         let shares = proposals(along, across), sizes = zip(children, shares).map { ask($0, $1, across) }
         let tops = tops(shares, across, sizes, size(width, height))
-        var at = isRow ? x : y
-        for (index, child) in children.enumerated() {
-            let (share, size, aside) = (shares[index], sizes[index], tops[index])
-            if isRow { child.put(at, y + aside, share, across, in: scene) } else { child.put(x + aside, at, across, share, in: scene) }
-            at += size.0 + (index < gaps.count ? gaps[index] : 0)
+        var at = 0.0
+        return children.indices.map { index in
+            defer { at += sizes[index].0 + (index < gaps.count ? gaps[index] : 0) }
+            return isRow ? (at, tops[index], shares[index], across) : (tops[index], at, across, shares[index])
         }
+    }
+
+    override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
+        for (child, spot) in zip(children, spots(width, height)) { child.put(x + spot.x, y + spot.y, spot.width, spot.height, in: scene) }
     }
 }
 
 private final class LayersBox: Sized {
-    let children: [Sized], alignment: (Double, Double)
+    let children: [Sized], alignment: Alignment
+    /// Whether the views may meet elsewhere than at a part of their size.
+    private let meets: Bool, hasGuides: Bool
     init(_ children: [Sized], _ alignment: Alignment) {
-        (self.children, self.alignment) = (children, alignment.part)
+        (self.children, self.alignment) = (children, alignment)
+        hasGuides = children.contains(where: \.isGuided)
+        meets = hasGuides || alignment.horizontal.line.own != nil || alignment.vertical.line.own != nil
+            || alignment.vertical == .firstTextBaseline || alignment.vertical == .lastTextBaseline
         super.init()
         ends = EdgeKind.together(children)
     }
-    override func measure(_ width: Double?, _ height: Double?) -> Size {
-        children.reduce(Size(width: 0, height: 0)) {
-            let size = $1.size(width, height)
-            return Size(width: max($0.width, size.width), height: max($0.height, size.height))
+
+    /// The size, and where each child starts.
+    private func plan(_ width: Double?, _ height: Double?) -> (Size, [(Double, Double)]) {
+        let sizes = children.map { $0.size(width, height) }
+        guard meets else {
+            let own = Size(width: sizes.map(\.width).max() ?? 0, height: sizes.map(\.height).max() ?? 0), part = alignment.part
+            return (own, sizes.map { ((own.width - $0.width) * part.0, (own.height - $0.height) * part.1) })
         }
+        let lines = children.map { ($0.line(alignment.horizontal.line, true, width, height), $0.line(alignment.vertical.line, false, width, height)) }
+        let (left, top) = (lines.map(\.0).max() ?? 0, lines.map(\.1).max() ?? 0)
+        return (Size(width: left + (zip(sizes, lines).map { $0.width - $1.0 }.max() ?? 0), height: top + (zip(sizes, lines).map { $0.height - $1.1 }.max() ?? 0)),
+                lines.map { (left - $0.0, top - $0.1) })
     }
+    override func measure(_ width: Double?, _ height: Double?) -> Size { plan(width, height).0 }
     override func place(_ x: Double, _ y: Double, _ width: Double?, _ height: Double?, in scene: Scenery) {
-        let own = size(width, height)
-        for child in children { center(child, in: Box(x: x, y: y, width: own.width, height: own.height), width, height, alignment, scene) }
+        for (child, start) in zip(children, plan(width, height).1) { child.put(x + start.0, y + start.1, width, height, in: scene) }
+    }
+    override var isGuided: Bool { hasGuides }
+    override func guide(_ line: Line, _ isAcross: Bool, _ width: Double?, _ height: Double?) -> Double? {
+        hasGuides ? line.together(zip(children, plan(width, height).1).compactMap { child, start in
+            child.guide(line, isAcross, width, height).map { $0 + (isAcross ? start.0 : start.1) }
+        }) : nil
     }
     override func baseline(_ width: Double?, _ height: Double?, last: Bool) -> Double? {
-        let own = size(width, height).height
-        let found = children.compactMap { child in
-            child.baseline(width, height, last: last).map { $0 + (own - child.size(width, height).height) * alignment.1 }
-        }
+        let found = zip(children, plan(width, height).1).compactMap { child, start in child.baseline(width, height, last: last).map { $0 + start.1 } }
         return last ? found.max() : found.min()
     }
 }
@@ -899,7 +984,7 @@ private final class ScreenBox: Sized {
         let room = Box(x: x, y: y + bar, width: own.width, height: max(0, own.height - bar))
         let outer = scene.room
         if abs(y - outer.y) < 0.5 { scene.room = room }
-        center(content, in: room, room.width, room.height, (0.5, 0.5), scene)
+        center(content, in: room, room.width, room.height, .center, scene)
         scene.room = outer
     }
 }
@@ -934,7 +1019,7 @@ private final class DockBox: Sized {
         let own = size(width, height), isAboveAnother = scene.safe.y + scene.safe.height < 839.5
         let room = !isSearch && (isFree || !isTabs && isAboveAnother) ? 48.0 : isTabs ? 49 : 52
         scene.safe.height -= room
-        center(content, in: Box(x: x, y: y, width: own.width, height: own.height - room), own.width, own.height - room, (0.5, 0.5), scene)
+        center(content, in: Box(x: x, y: y, width: own.width, height: own.height - room), own.width, own.height - room, .center, scene)
         scene.safe.height += room
     }
 }
@@ -1033,6 +1118,15 @@ final class ScrollViewBox: ScrollBox {
     override func placeContent(_ x: Double, _ y: Double, in scene: Scenery) {
         let (w, h) = inner(box.width, box.height)
         child.put(x + edges[1], y + edges[0], w, h, in: scene)
+    }
+}
+
+extension Line {
+    /// Where a container has the line, by the guides in it. The middle of several is a guess.
+    fileprivate func together(_ places: [Double]) -> Double? {
+        if places.isEmpty { return nil }
+        if name == "firstTextBaseline" { return places.min() }
+        return name == "lastTextBaseline" ? places.max() : places.reduce(0, +) / Double(places.count)
     }
 }
 
@@ -1209,9 +1303,9 @@ extension Alignment {
             return OptionsBox(ideal: Double(children.count) * (widest + 20), height: 31)
         }
         if node.turnPage != nil { return PageBox(stack(children.filter { $0.kind != "dots" }, face)) }
+        if let rows = node.list as? RowMeasuring { return rows.box(node, face, in: self) }
         if node.kind == "layers" { return LayersBox(views(children, face), node.layerAlignment ?? .center) }
         if node.kind == "scroll" { return ScrollViewBox(node, stack(children, face)) }
-        if let rows = node.list as? RowMeasuring { return rows.box(node, face, in: self) }
         if node.kind == "skip" { return Sized() }
         if node.isTabs || node.isDocked {
             let isSearch = children.last?.children?.contains { $0.slot == ToolbarItemPlacement.Slot.lowSearch.rawValue } == true
@@ -1236,7 +1330,8 @@ extension Alignment {
             inside[content] = InsetBox(inside[content], inside[1 - content], node.gap ?? 0, isTop: isTop)
         }
         return StackBox(isRow: isRow, inside, gap: node.isSpaced ? node.gap : nil, alignment: alignment,
-                        last: !isRow ? nil : node.rowAlignment == .firstTextBaseline ? false : node.rowAlignment == .lastTextBaseline ? true : nil)
+                        last: !isRow ? nil : node.rowAlignment == .firstTextBaseline ? false : node.rowAlignment == .lastTextBaseline ? true : nil,
+                        line: isRow ? (node.rowAlignment ?? .center).line : (node.alignment ?? .center).line)
     }
 
     func stack(_ nodes: [Node], _ face: Typeface) -> Sized {
@@ -1257,7 +1352,7 @@ extension Alignment {
                 let view = Around(view)
                 view.priority = value
                 return view
-            case .place(let mark): return (mark as? Placing).map { MarkBox(view, $0) } ?? view
+            case .place(let mark): return (mark as? Placing)?.box(view) ?? view
             case .behind(let nodes, let alignment): return BesideBox(view, LayersBox(views(nodes, face), alignment), alignment, isBehind: true)
             case .front(let nodes, let alignment), .mask(let nodes, let alignment):
                 return BesideBox(view, LayersBox(views(nodes, face), alignment), alignment, isBehind: false)
