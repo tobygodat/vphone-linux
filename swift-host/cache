@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Transfer the ordinary and waiting SwiftUI hosts between trusted Linux workers."""
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BUILD = runpy.run_path(str(HERE / "run"))["build"]
+VARIANTS = {"plain": False, "waits": True}
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def identity():
+    compiler, clang = shutil.which("swiftc"), shutil.which("clang")
+    if not compiler or not clang:
+        raise ValueError("put the Swift toolchain's swiftc and clang on PATH")
+    driver = Path(compiler).resolve()
+    info = json.loads(subprocess.check_output([compiler, "-print-target-info"]))
+    inputs = [*HERE.glob("*.swift"), HERE / "Combine/Core.swift", HERE / "Batch.c", HERE / "preview_macro.py", HERE / "run"]
+    return {
+        "format": 1,
+        "target": info["target"]["triple"],
+        "compiler": info["compilerVersion"],
+        "tools": [digest(path) for path in (driver, driver.with_name("swift-frontend"), Path(clang))],
+        "parallel": len(os.sched_getaffinity(0)) > 1,
+        "inputs": {str(path.relative_to(HERE)): digest(path) for path in inputs},
+    }
+
+
+def products(manifest):
+    files = ["Batch.o", "Combine.o", "include/Combine.swiftmodule", "include/SwiftUI.swiftmodule"]
+    if manifest["parallel"]:
+        files += [Path(name).with_suffix(".o").name for name in manifest["inputs"] if name.endswith(".swift") and "/" not in name]
+        files.append("SwiftUI.a")
+    else:
+        files.append("SwiftUI.o")
+    return files
+
+
+def libraries(mode):
+    with tempfile.TemporaryDirectory() as temp:
+        source = Path(temp) / "Seed.swift"
+        source.write_text("import SwiftUI\n")
+        args = argparse.Namespace(sources=[source], view=None, swift_version="6", default_isolation="nonisolated")
+        return {name: BUILD(args, eventual=waits, host_only=mode) for name, waits in VARIANTS.items()}
+
+
+def export(path):
+    if path.exists() or path.is_symlink():
+        raise ValueError(f"choose a new file: {path}")
+    manifest = identity()
+    folders = libraries("prepare")
+    with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+        pending = Path(temp) / "hosts"
+        with zipfile.ZipFile(pending, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+            z.writestr("manifest.json", json.dumps(manifest))
+            for variant, folder in folders.items():
+                for name in products(manifest):
+                    z.write(folder / name, f"{variant}/{name}")
+        if manifest != identity():
+            raise ValueError("host or compiler changed during export")
+        pending.chmod(0o600)
+        os.link(pending, path)
+
+
+def restore(path):
+    manifest = identity()
+    files = products(manifest)
+    names = {"manifest.json", *(f"{v}/{name}" for v in VARIANTS for name in files)}
+    with zipfile.ZipFile(path) as z:
+        if len(z.namelist()) != len(names) or set(z.namelist()) != names:
+            raise ValueError("unexpected or missing host files")
+        if sum(i.file_size for i in z.infolist()) > 128 * 1024 * 1024:
+            raise ValueError("host archive too large")
+        if json.loads(z.read("manifest.json")) != manifest:
+            raise ValueError("host sources, target, core mode or compiler do not match")
+        folders = libraries("locate")
+        cache = folders["plain"].parent
+        with tempfile.TemporaryDirectory(dir=cache) as temp:
+            for variant in folders:
+                work = Path(temp) / variant
+                (work / "include").mkdir(parents=True)
+                for name in files:
+                    with z.open(f"{variant}/{name}") as src, (work / name).open("xb") as dest:
+                        shutil.copyfileobj(src, dest)
+            with (cache / "lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                if manifest != identity():
+                    raise ValueError("host or compiler changed during import")
+                for variant, folder in folders.items():
+                    if not folder.exists():
+                        (Path(temp) / variant).rename(folder)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Only import files you built and kept private. They contain native code.")
+    parser.add_argument("action", choices=("export", "import"))
+    parser.add_argument("file", type=Path)
+    args = parser.parse_args()
+    os.environ.pop("VPHONE_HOST_STORE", None)
+    if args.action == "export":
+        export(args.file)
+    else:
+        restore(args.file)
+    print(f"{args.action}ed {len(VARIANTS)} hosts: {args.file} ({args.file.stat().st_size} bytes)")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError, zipfile.BadZipFile) as error:
+        sys.exit(f"swift-host/cache: {error}")
