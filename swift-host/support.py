@@ -45,6 +45,8 @@ NEEDS = {
     "MobileCoreServices": re.compile(r"\bimport\s+(?:\w+\s+)?MobileCoreServices\b"),
     "StoreKit": re.compile(r"\bimport\s+(?:\w+\s+)?StoreKit\b"),
     "LinkPresentation": re.compile(r"\bimport\s+(?:\w+\s+)?LinkPresentation\b"),
+    "MediaPlayer": re.compile(r"\bimport\s+(?:\w+\s+)?MediaPlayer\b"),
+    "Compression": re.compile(r"\bimport\s+(?:\w+\s+)?Compression\b"),
     "WidgetKit": re.compile(r"\bimport\s+(?:\w+\s+)?WidgetKit\b"),
     "simd": re.compile(r"\bimport\s+(?:\w+\s+)?simd\b"),
 }
@@ -54,6 +56,7 @@ BUILT_ON = {"UIKit": ("CoreGraphics", "VPhoneAssets"), "SafariServices": ("UIKit
             "OSLog": ("os",), "AudioToolbox": ("AVFAudio",),
             "AVFoundation": ("AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "AVKit": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
+            "MediaPlayer": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "Speech": ("AVFoundation", "AVFAudio", "AudioToolbox", "CoreMedia", "UIKit", "CoreGraphics", "VPhoneAssets"),
             "LinkPresentation": ("UIKit", "CoreGraphics", "VPhoneAssets"),
             "StoreKit": ("FoundationNetworking", "UIKit", "CoreGraphics", "VPhoneAssets"),
@@ -78,6 +81,8 @@ SOURCES = {"VPhoneAssets": "support/Assets.swift", "VPhoneStrings": "support/*St
            "MobileCoreServices": "frameworks/MobileCoreServices/*.swift",
            "StoreKit": "frameworks/StoreKit/*.swift",
            "LinkPresentation": "frameworks/LinkPresentation/*.swift",
+           "MediaPlayer": "frameworks/MediaPlayer/*.swift",
+           "Compression": "frameworks/Compression/*.swift",
            "WidgetKit": "frameworks/WidgetKit/*.swift",
            "simd": "frameworks/simd/*.swift"}
 

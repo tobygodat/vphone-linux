@@ -47,6 +47,7 @@ Some calls leave the screen. The host records them, and a check can ask for them
 | `UILabel`, `UIImageView`, `UIActivityIndicatorView`, `UIProgressView` | Drawn like SwiftUI's own. Attributed text keeps only its characters. |
 | `UITextField`, `UITextView`, `UISearchBar` | Type with `["enter", placeholder, text]`, or the accessibility label or the current text of a text view. This calls the delegate and replaces the whole text. No step presses Return or Search. |
 | `UIButton`, `UIStackView` | Titles, images and `UIAction`. There is no `addTarget`. |
+| `UISlider` | SwiftUI's slider |
 | `UIVisualEffectView` | The flat translucent color of the nearest SwiftUI material |
 | `UIHostingController` | Its SwiftUI view, with its own state |
 | `UINavigationController` | Its top screen, without a bar |
