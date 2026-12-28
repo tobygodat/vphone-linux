@@ -221,8 +221,8 @@ class Rows(View):
                 draw.cell = None
                 if place:
                     ends = [row.view.guide(name, 0, room, None) if row.view.guided else None for name in ("listRowSeparatorLeading", "listRowSeparatorTrailing")]
-                    start, end = [None if at is None else card.x + leading + at for at in ends]
-                    self.line(row, card, place, (draw.texts[:1] or [card.x + leading])[0] if start is None else start, end, draw)
+                    left, right = [None if at is None else card.x + leading + at for at in ends]
+                    self.line(row, card, place, (draw.texts[:1] or [card.x + leading])[0] if left is None else left, right, draw)
             drawn = sum(line.count("<text ") - line.count("<text data-aside") for line in draw.lines[start:])
             for _ in islice(leaves(self.node["children"]), drawn, None):
                 draw.lines.append(f'<g data-hit="{seen.x:g} {seen.y + seen.h:g} 0 0"><text/></g>')
