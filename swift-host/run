@@ -291,7 +291,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         "-j", "2", "-enable-batch-mode", "-driver-batch-count", "2", "-Xfrontend", "-function-sections",
     ] if parallel else ["-wmo"]
     host_objects = [f"{p.stem}.o" for p in module] if parallel else ["SwiftUI.o"]
-    from support import Support
+    from support import BUILT_ON, Support
 
     support = Support(sources, getattr(args, "resources", None))
     if pooled:
@@ -447,17 +447,20 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             objects = [library / source.with_suffix(".o").name for source in native]
             if incremental and library.parent != cache:
                 objects[0] = shutil.copyfile(objects[0], tmp / "Batch.o")
-            shared, modules = [], []
-            if support.inputs():
-                shared = ["support-" + key(fingerprints(support.inputs()), [], library.name)]
-                built = make_once(cache / shared[0], lambda: support.build(compile_source, flags, clang, library, tmp / "support"))
-                modules = support.link(built, whole=bool(hot))
+            built = {}
+            for name, module_files in support.built():
+                names = [built[other].name for other in BUILT_ON.get(name, ())]
+                place = cache / ("support-" + key(fingerprints(module_files), [name, *names], library.name))
+                built[name] = make_once(place, lambda: support.build(
+                    name, module_files, compile_source, flags, clang, library, tmp / f"support-{name}", built))
+            shared = [folder.name for folder in built.values()]
+            modules = support.link(built, whole=bool(hot))
             if hot:
-                includes = [library / "include", *([built] if shared else [])]
+                includes = [library / "include", *built.values()]
                 objects.extend(hot.describe(tmp, includes, [*models, *support.modules]))
             command = flags + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if pooled:
-                includes = ["-I", library / "include", *(["-I", built] if shared else [])]
+                includes = ["-I", library / "include", *(flag for folder in built.values() for flag in ("-I", folder))]
                 compile_source(flags + app_flags + support.overlay(tmp) + [*includes, *inputs, "-emit-object", "-o", tmp / "app.o"])
                 one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules)
             elif incremental:

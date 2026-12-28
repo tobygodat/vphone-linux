@@ -261,42 +261,43 @@ class Support:
         (folder / "overlay.json").write_text(json.dumps({"version": 0, "case-sensitive": "true", "use-external-names": "false", "roots": roots}))
         return ["-vfsoverlay", folder / "overlay.json"]
 
-    def build(self, run, flags, clang, library, work):
-        """Compile the small modules this app imports, once for all apps that import the same ones."""
+    def build(self, name, files, run, flags, clang, library, work, built):
+        """Compile one of the small modules that this app imports, once for all apps that import it."""
         work.mkdir()
-        for name, files in self.built():
-            if files[0].suffix == ".c":
-                run([clang, "-O2", "-c", files[0], "-o", work / f"{name}.o"])
-                continue
-            options = [*flags, "-swift-version", "6", "-Osize", "-wmo", "-I", library / "include", "-I", work, "-module-name", name,
-                       "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *files]
-            if name == "VPhoneNumbers" and self.view_locale:
-                options.extend(["-D", "VPHONE_VIEW_LOCALE"])
-            if len(files) == 1:
-                run([*options, "-o", work / f"{name}.o"])
-                continue
-            # One object per file, so that the linker takes only the files that the app uses.
-            objects = [work / name / f"{path.stem}.o" for path in files]
-            (work / name).mkdir()
-            run([*options, "-num-threads", "2", "-working-directory", work / name])
-            archiver = shutil.which("ar") or shutil.which("llvm-ar")
-            if archiver:
-                run([archiver, "rcs", work / f"{name}.a", *objects])
+        if files[0].suffix == ".c":
+            run([clang, "-O2", "-c", files[0], "-o", work / f"{name}.o"])
+            return work
+        options = [*flags, "-swift-version", "6", "-Osize", "-wmo", "-I", library / "include",
+                   *(flag for other in BUILT_ON.get(name, ()) for flag in ("-I", built[other])), "-module-name", name,
+                   "-emit-module", "-emit-module-path", work / f"{name}.swiftmodule", "-emit-object", *files]
+        if name == "VPhoneNumbers" and self.view_locale:
+            options.extend(["-D", "VPHONE_VIEW_LOCALE"])
+        if len(files) == 1:
+            run([*options, "-o", work / f"{name}.o"])
+            return work
+        # One object per file, so that the linker takes only the files that the app uses.
+        objects = [work / name / f"{path.stem}.o" for path in files]
+        (work / name).mkdir()
+        run([*options, "-num-threads", "2", "-working-directory", work / name])
+        archiver = shutil.which("ar") or shutil.which("llvm-ar")
+        if archiver:
+            run([archiver, "rcs", work / f"{name}.a", *objects])
         return work
 
     def link(self, built, whole=False):
         """Newest first: the linker reads an archive once, so a module comes before those it is built on.
         A --hot patch may need any part of a module, so those apps get all of it."""
-        found = ["-I", built]
+        found = [flag for folder in built.values() for flag in ("-I", folder)]
         for name, files in reversed(self.built()):
+            folder = built[name]
             if len(files) == 1:
-                found.append(built / f"{name}.o")
+                found.append(folder / f"{name}.o")
                 if name == "VPhoneDurations":
                     found.append("-l_FoundationICU")
-            elif not whole and (built / f"{name}.a").exists():
-                found.append(built / f"{name}.a")
+            elif not whole and (folder / f"{name}.a").exists():
+                found.append(folder / f"{name}.a")
             else:
-                found += [built / name / f"{path.stem}.o" for path in files]
+                found += [folder / name / f"{path.stem}.o" for path in files]
         return found
 
     def install(self, target):
