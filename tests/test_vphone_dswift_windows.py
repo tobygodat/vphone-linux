@@ -815,6 +815,25 @@ struct Root: View {
         # The last change of the count makes new closures, which run none of the views inside again.
         self.assertFalse([line for line in lines[lines.index("outer refresh 4"):] if line.startswith("body")], lines)
 
+    def test_a_new_stack_does_not_take_over_the_lengths_of_one_that_is_gone(self):
+        """It did when it got the same place in memory, so the same checks sometimes gave other screens."""
+        source = """import SwiftUI
+struct Root: View {
+    @State private var page = 0
+    var body: some View {
+        Button("Next") { page += 1 }
+        ScrollView {
+            LazyVStack(spacing: 0) { ForEach(0..<100, id: \\.self) { Text("r\\($0)").frame(height: page % 2 == 0 ? 20 : 90) } }
+        }.frame(height: 300).id(page)
+    }
+}
+"""
+        run = self.run_app(source, {"all": [["expect", "r0"], *[["tap", "Next"]] * 60]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        self.assertEqual(len(run["trees"]), 61)
+        for index, tree in enumerate(run["trees"][2:]):
+            self.assertEqual(tree, run["trees"][index % 2], f"page {index + 2}")
+
     def places_match(self, source):
         run = self.run_app(source, {"all": [["expect", "Short"], *[["scroll", "300"]] * 20]})["all"]
         self.assertTrue(run["ok"], run.get("error"))
