@@ -11,8 +11,9 @@ if [[ $linux_only == 1 ]]; then
            swift-host/{README.md,run,live_pool.py,render.py,layout.py,lists.py,paint.py,shades.py,typeset.py,text.py,icons.py,preview_macro.py,Combine,Batch.c}
            swift-host/examples/{Market.swift,market.json,Notebook.swift,notes.json})
     extra+=($(cd "$root" && echo swift-host/*.swift))
+    extra+=(swift-host/{grid.py,GRID.md,recorder/grid.html,recorder/grid.css,recorder/grid.js})
     extra+=(swift-host/{pack.py,LivePool.c,notices/Foundation.txt,notices/ICU.txt,notices/SwiftUIWeb.txt,CoreData})
-    extra+=(swift-host/{preview,PREVIEW.md,RESOURCES.md,recorder/index.html,recorder/preview.css,recorder/preview.js,replay,replay.html})
+    extra+=(swift-host/{preview,PREVIEW.md,RESOURCES.md,recorder/index.html,recorder/preview.css,recorder/preview.js,recorder/screen.js,replay,replay.html})
     extra+=(swift-host/font/{README.md,OFL.txt,OFL-SourceSerif.txt,Inter.woff2,metrics.json,serif.json,fitted.json})
     extra+=(swift-host/icons/{README.md,LICENSE.txt,icons.json})
     extra+=(swift-host/{MAESTRO.md,maestro/flow.py,maestro/Flow.swift,examples/market.yaml})
