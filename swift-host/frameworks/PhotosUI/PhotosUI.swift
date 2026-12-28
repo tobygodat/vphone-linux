@@ -45,11 +45,11 @@ public struct PhotosPicker: View {
     ) { self.label = label() }
     @_disfavoredOverload public init(
         _ title: some StringProtocol, selection: Binding<PhotosPickerItem?>, matching filter: PHPickerFilter? = nil, photoLibrary: PHPhotoLibrary = .shared()
-    ) { label = Text(String(title)).group }
+    ) { label = Group(any: Text(String(title))) }
     @_disfavoredOverload public init(
         _ title: some StringProtocol, selection: Binding<[PhotosPickerItem]>, maxSelectionCount: Int? = nil, matching filter: PHPickerFilter? = nil,
         photoLibrary: PHPhotoLibrary = .shared()
-    ) { label = Text(String(title)).group }
+    ) { label = Group(any: Text(String(title))) }
 
     public var body: some View {
         Button { isOpen = true } label: { label }.sheet(isPresented: $isOpen) { EmptyLibrary() }
