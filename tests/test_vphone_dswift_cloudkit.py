@@ -59,6 +59,13 @@ struct Root: View {
             let back = coder.flatMap { CKRecord(coder: $0) }
             said = "\\(ids.count) \\(back?.recordID == note().recordID) \\(back?.recordType ?? "none")"
         }
+        Button("Name") {
+            var name = PersonNameComponents()
+            (name.givenName, name.familyName) = ("Ada", "Lovelace")
+            let sheet = UICloudSharingController(share: CKShare(recordZoneID: zone), container: container)
+            sheet.modalPresentationStyle = .formSheet
+            said = "\\(name.formatted()) \\(name.formatted(.name(style: .short))) \\(name.formatted(.name(style: .abbreviated))) \\(sheet.modalPresentationStyle == .formSheet)"
+        }
         Button("Status") { Task { said = try await container.accountStatus() == .noAccount ? "no account" : "account" } }
         Button("Save") { attempt { _ = try await container.privateCloudDatabase.save(note()) } }
         Button("Query") { attempt {
@@ -103,7 +110,7 @@ class Apps(unittest.TestCase):
     def test_records_work_and_requests_are_signed_out(self):
         out = "signed out CKErrorDomain 9 This request requires an authenticated account"
         steps = [["tap", "Record"], ["expect", 'Milk 2 true ["a", "b"] home key none'], ["tap", "Same"], ["expect", "1 true Note"],
-                 ["tap", "Status"], ["eventually", "no account", "5000"], ["tap", "Save"], ["eventually", out, "5000"],
+                 ["tap", "Name"], ["expect", "Ada Lovelace Ada AL true"], ["tap", "Status"], ["eventually", "no account", "5000"], ["tap", "Save"], ["eventually", out, "5000"],
                  ["tap", "Old"], ["eventually", "old failed", "5000"], ["tap", "Query"], ["eventually", out, "5000"],
                  ["tap", "Operation"], ["eventually", "operation failed", "5000"], ["tap", "Subscribe"], ["eventually", out, "5000"]]
         with tempfile.TemporaryDirectory() as temp:

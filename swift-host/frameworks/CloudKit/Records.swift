@@ -245,6 +245,29 @@ open class CKUserIdentity: NSObject, @unchecked Sendable {
     open var contactIdentifiers: [String] { [] }
 }
 
+extension PersonNameComponents {
+    /// Names in Western order, whatever the language.
+    public struct FormatStyle: Foundation.FormatStyle, Sendable {
+        public enum Style: Codable, Hashable, Sendable { case short, medium, long, abbreviated }
+        public var style: Style
+        public init(style: Style = .medium) { self.style = style }
+        public func format(_ value: PersonNameComponents) -> String {
+            let parts: [String?] = switch style {
+            case .short: [value.nickname ?? value.givenName ?? value.familyName]
+            case .medium: [value.givenName, value.familyName]
+            case .long: [value.namePrefix, value.givenName, value.middleName, value.familyName, value.nameSuffix]
+            case .abbreviated: [value.givenName, value.familyName].map { $0.map { String($0.prefix(1)) } }
+            }
+            return parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: style == .abbreviated ? "" : " ")
+        }
+    }
+    public func formatted() -> String { formatted(FormatStyle()) }
+    public func formatted<S: Foundation.FormatStyle>(_ style: S) -> S.FormatOutput where S.FormatInput == PersonNameComponents { style.format(self) }
+}
+extension FormatStyle where Self == PersonNameComponents.FormatStyle {
+    public static func name(style: PersonNameComponents.FormatStyle.Style) -> Self { Self(style: style) }
+}
+
 public final class CKServerChangeToken: NSObject, NSSecureCoding, NSCopying, @unchecked Sendable {
     override init() {}
     public static var supportsSecureCoding: Bool { true }
