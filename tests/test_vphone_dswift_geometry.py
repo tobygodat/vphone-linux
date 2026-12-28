@@ -259,6 +259,23 @@ class Geometry(unittest.TestCase):
             "root", "closure 200", "inside 200", "preference 200", "appears",
         ])
 
+    def test_a_reader_row_settles_when_the_window_ends_in_its_spacing(self):
+        self.play(r"""
+            struct Root: View {
+                var body: some View {
+                    ScrollView {
+                        LazyVStack(spacing: 3) {
+                            Text("Top").frame(height: 196)
+                            ForEach(0..<8, id: \.self) { i in
+                                GeometryReader { _ in Color.clear }.frame(height: 0)
+                                Text("Row \(i)").frame(height: 50)
+                            }
+                        }
+                    }.frame(height: 100)
+                }
+            }
+        """, [["expect", "Top"], ["scroll", "200"], ["expect", "Row 0"], ["scroll", "-200"], ["expect", "Top"]])
+
     def test_short_readers_are_centered_in_list_rows_after_scrolling(self):
         log, trees = self.play("""
             struct Root: View {
