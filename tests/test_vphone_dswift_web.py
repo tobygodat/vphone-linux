@@ -14,7 +14,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "swift-host/examples"
 FIXTURE = ROOT / "tests/fixtures/web"
-sys.path[:0] = [str(ROOT / "swift-host/web"), str(ROOT / "swift-host")]
+sys.path[:0] = [str(ROOT / "swift-host/web"), str(ROOT / "swift-host"), str(ROOT / "tests")]
 import engine  # noqa: E402
 import fetch  # noqa: E402
 import packages  # noqa: E402
@@ -521,6 +521,67 @@ class RealEngine(WebEngine):
         log = Path(report["output"], "0001/app.log").read_text()
         self.assertIn("vphone: NWPathMonitor", log)
         self.assertIn("vphone: mail is not available", log)
+
+    def test_url_session_uses_the_same_local_answers(self):
+        folder = EXAMPLES / "Ferries"
+        args = (folder / "Ferries.swift", "--responses", folder / "responses.json", "--checks")
+        report = self.report(*args, folder / "checks.json")
+        self.assertEqual(report["unanswered"], ["GET https://api.ferries.example/v1/sailings?day=today&harbor=west"])
+        checks = self.work / "too-early.json"
+        checks.write_text(json.dumps({"notice": [["tap", "Show notice"], ["expect", "Bring a coat"]]}))
+        failure = self.report(*args, checks, status=1)["results"][0]
+        self.assertIn("still waiting, use eventually: GET https://api.ferries.example/v1/notice (400 ms)", failure["error"])
+
+    def test_response_deadlines_and_unfinished_loads(self):
+        from test_vphone_dswift_responses import ANSWERS, SOURCE
+
+        app = self.work / "Probe.swift"
+        app.write_text(SOURCE)
+        checks = self.work / "steps.json"
+        checks.write_text(json.dumps({
+            "on time": [["tap", "Chain"], ["eventually", "three slow answers", "900"]],
+            "too early": [["tap", "Chain"], ["eventually", "three slow answers", "899"]],
+            "forever": [["tap", "Forever"], ["expect", "Ready"]],
+        }))
+        answers = self.work / "answers.json"
+        answers.write_text(json.dumps(ANSWERS))
+        report = self.report(app, "--view", "Root", "--responses", answers, "--checks", checks, status=1)
+        on_time, early, forever = report["results"]
+        self.assertTrue(on_time["ok"])
+        self.assertIn("timed out after 899 ms", early["error"])
+        self.assertIn("never settles", forever["error"])
+
+    def test_response_diagnostics_hide_credentials_but_matching_uses_the_whole_url(self):
+        app = self.work / "Request.swift"
+        url = "https://one.example/abcdef1234567890abcd?token=sample&day=today"
+        app.write_text(f"""
+import Foundation
+import SwiftUI
+struct Request: View {{
+    @State private var text = "Waiting"
+    var body: some View {{
+        Text(text).task {{
+            do {{
+                let (data, _) = try await URLSession.shared.data(from: URL(string: "{url}")!)
+                text = String(decoding: data, as: UTF8.self)
+            }} catch {{ text = "Missing" }}
+        }}
+    }}
+}}
+""")
+        checks = self.work / "steps.json"
+        checks.write_text(json.dumps({"load": [["expect", "Matches"]]}))
+        answers = self.work / "answers.json"
+        args = (app, "--view", "Request", "--responses", answers, "--checks", checks)
+        answers.write_text(json.dumps({"GET " + url: {"text": "Matches"}}))
+        self.report(*args)
+        answers.write_text(json.dumps({"GET https://one.example/other": {"text": "Other"}}))
+        report = self.report(*args, status=1)
+        self.assertEqual(report["unanswered"], ["GET https://one.example/REDACTED?day=today&token=REDACTED"])
+        for file in Path(report["output"]).rglob("*"):
+            if file.is_file() and file.suffix in (".json", ".log"):
+                self.assertNotIn("sample", file.read_text())
+                self.assertNotIn("abcdef1234567890abcd", file.read_text())
 
     def test_examples(self):
         cases = {
