@@ -72,7 +72,8 @@ def prepare():
     base = cache()
     root = base / digest(COMMIT, dockerfile, *patches.inputs())
     names = ("build.py", "shims.py", "reports.py", "Adapter.swift", "Locale.swift", "Start.c", "Start.h")
-    adapter = digest(*(HERE / name for name in names), *sorted((HERE / "modules").rglob("*.swift")))
+    answers = HERE.parent / "support/Responses.swift"
+    adapter = digest(*(HERE / name for name in names), answers, *sorted((HERE / "modules").rglob("*.swift")))
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (base / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -93,7 +94,7 @@ def prepare():
         if not stamp.exists() or stamp.read_text() != adapter:
             print("swiftui-web: building the modules that apps import", file=sys.stderr)
             stamp.unlink(missing_ok=True)
-            step("Adapter build", [*container(engine), image, "python3", "/web/build.py", "adapter"])
+            step("Adapter build", [*container(engine, (answers, "/Responses.swift")), image, "python3", "/web/build.py", "adapter"])
             stamp.write_text(adapter)
     return image, root
 

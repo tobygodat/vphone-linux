@@ -17,7 +17,7 @@ from contextlib import ExitStack, contextmanager, suppress
 from html import unescape
 from pathlib import Path
 
-from render import leaves, render
+from render import app_fonts, leaves, render
 
 HERE = Path(__file__).resolve().parent
 ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "swipe": 3, "move": 3, "did": 3, "appearance": 2}
@@ -586,11 +586,11 @@ class Drawings:
         self.saved = {}
         self.size = 0
 
-    def draw(self, tree):
+    def draw(self, tree, typefaces=None):
         key = marshal.dumps(tree, 2)
         if key in self.saved:
             return self.saved[key]
-        svg = render(tree).encode()
+        svg = render(tree, typefaces=typefaces).encode()
         size = len(key) + len(svg)
         if size <= self.limit:
             if self.size + size > self.limit:
@@ -610,6 +610,7 @@ def capture(app, directory, result, drawings=None):
         from support import copy_images
 
         copy_images(app, data, directory)
+    typefaces = app_fonts(Path(app).resolve().parent / "vphone-assets") if b'"fontName":"' in data else None
     trace = json.loads(data)
     result["completed"] = trace["completed"]
     result["frames"] = []
@@ -617,7 +618,8 @@ def capture(app, directory, result, drawings=None):
     for frame in trace["frames"]:
         svg = f"{frame['step']:03d}.svg"
         if not trace.get("drawn"):
-            data = drawings.draw(frame["tree"]) if drawings else render(frame["tree"]).encode()
+            tree = frame["tree"]
+            data = drawings.draw(tree, typefaces) if drawings else render(tree, typefaces=typefaces).encode()
             with open(f"{directory}/{svg}", "wb") as file:
                 file.write(data)
             for attribute, names in (("symbol", symbols["without_icon"]), ("missing", symbols["missing_on_ios"])):
@@ -626,6 +628,10 @@ def capture(app, directory, result, drawings=None):
         elif not (directory / svg).is_file():
             return dict(result, error=f"The engine did not draw {svg}")
         result["frames"].append(svg)
+    if typefaces and typefaces.used:
+        from support import copy_fonts
+
+        copy_fonts(typefaces, directory)
     for key, names in symbols.items():
         if trace.get("drawn"):
             names.update(trace.get("symbols", {}).get(key, ()))
@@ -641,6 +647,8 @@ def capture(app, directory, result, drawings=None):
                 result.setdefault("effects", []).append(effect)
     if "reached" in trace:
         result["reached"] = trace["reached"]
+    if "warnings" in trace:
+        result["warnings"] = trace["warnings"]
     if "lenient" in trace:
         result["lenient"] = trace["lenient"]
     if "failure" in trace:
@@ -709,7 +717,7 @@ def check(app, output, cases, report, start, *, jobs=1, timeout=10, batched=Fals
         report["unanswered"] = unanswered
     if ignored := sorted({call for result in results for call in result.get("ignored", ())}):
         report["ignored"] = ignored
-    for key in ("symbols_without_icon", "symbols_missing_on_ios"):
+    for key in ("symbols_without_icon", "symbols_missing_on_ios", "warnings"):
         if names := sorted({name for result in results for name in result.get(key, ())}):
             report[key] = names
     if reached := sorted({call for result in results for call in result.get("reached", ())}):
