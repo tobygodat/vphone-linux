@@ -522,7 +522,7 @@ Path { path in
 - A line or curve needs a point to start from. One that comes first, or right after `closeSubpath()`, is not drawn.
 - `clockwise: false` runs clockwise on the screen, because it is meant for axes that point up.
 
-`strokedPath` looks like Apple's outline, but its elements, text form and current point are those of the line in the middle, and `contains` ignores dashes and pointed corners. Scaling or turning such an outline, stroking it again or adding it to another path fails the scenario.
+`strokedPath` gives the area that the line covers, as Apple does: scaling, trimming or stroking it again changes that area, not the line in its middle. Its text form has Apple's points for straight lines, while curves become short straight lines. `contains` ignores dashes and pointed corners.
 
 Your own `Shape` and `InsettableShape` types work wherever a built-in shape does. The host asks for the path once the shape's size is known, and again when the size or the view around it changes. `transform`, `scale`, `rotation` and `offset` change the path, so you can still fill the result.
 
