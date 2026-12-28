@@ -63,6 +63,11 @@ class Icons(unittest.TestCase):
         self.assertEqual(len(set(looks(screen("cloud.sun", symbolMode="hierarchical")))), 2)
         self.assertEqual(len({fill for fill, _ in looks(screen("cloud.sun.fill", symbolMode="multicolor"))}), 2)
 
+    def test_the_sun_and_the_moon_are_right_of_the_cloud(self):
+        for name in ("cloud.sun", "cloud.sun.fill", "cloud.sun.rain", "cloud.moon", "cloud.moon.fill"):
+            with self.subTest(name=name):
+                self.assertEqual({mark for part in icons.build(name) for _, _, *marks in part.shapes for mark in marks or [None]}, {"x"})
+
     def test_variant_and_scale(self):
         # Recorded in SymbolScales: a variant counts only if there is a symbol with that name.
         for name, variant, result in (
