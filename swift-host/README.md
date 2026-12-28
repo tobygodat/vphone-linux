@@ -652,7 +652,7 @@ Use `specifier:` for a fixed number of places or `format:` for a price or percen
 | `List`, `Form` | those that touch the visible part |
 | `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid` in a `ScrollView` | also those within one more length of the scroll view on each side |
 
-A row that scrolls away runs `onDisappear` and leaves the screen, but keeps its `@State`. It runs `onAppear` again when it comes back. These rows and their places agree with recordings from iOS 27.2, with these differences:
+The closure of a `ForEach` also runs only for these rows, and once for each run of the `body` around it. A row that scrolls away runs `onDisappear` and leaves the screen, but keeps its `@State`. It runs `onAppear` again when it comes back. These rows and their places agree with recordings from iOS 27.2, with these differences:
 
 - A list on iOS runs `onDisappear` for rows that leave before it builds the new ones. Here the new ones are built first.
 - Rows written one by one, not in a `ForEach`, run their `body` even while out of view. So do all rows of a `ForEach` whose elements are sections, or inside a stack in a row. Their `onAppear` waits.
