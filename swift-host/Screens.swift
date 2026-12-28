@@ -3,7 +3,7 @@
 
 /// A screen shown over another one. The host keeps what is behind it only for the drawing.
 final class Presentation {
-    enum Style: String { case sheet, cover, alert, dialog }
+    enum Style: String { case sheet, cover, alert, dialog, menu }
 
     let style: Style
     /// Screens that views of this one show in turn.
