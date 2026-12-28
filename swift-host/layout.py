@@ -1976,28 +1976,35 @@ class Builder:
         return [self.glass({**node, "children": run}, env) for run in runs]
 
     def glass(self, node, env):
-        """Bar items as recorded: 36 high, with 12 points at the ends of a title and 2.25 beside another item."""
-        env = {key: value for key, value in env.items() if key not in ("style", "row")}
+        """Bar items as recorded: 36 high, with 12 points at the ends of a title and 2.25 beside another item. Symbols are large ones."""
+        env = {"symbolScale": "large", **{key: value for key, value in env.items() if key not in ("style", "row")}}
         env["fontWeight"] = 600 if node.get("prominent") else 400 if node.get("slot") == "bottom" else 500
         shown = [item for item in node["children"] if item["kind"] != "spacer"]
         items = []
         for index, item in enumerate(shown):
             is_button, is_symbol = item["kind"] == "button", item.get("isSymbol", False)
+            steps, count = item.get("steps", []), item.get("labelSteps", 0)
             own = {**env, **{key: item[key] for key in INHERITED if key in item and key != "style"}}
             if is_button:
                 tint = DISABLED_BAR if own.get("disabled") else item.get("tint", env.get("tint", "primary"))
                 own["foreground"] = item.get("foreground", tint)
                 view = Label({**item, "kind": "text"}, own, self.draw, lines=1) if is_symbol else self.label(item, own)
-                # How far the glass is from a label with a size or a background of its own is an estimate.
-                view = self.steps(view, item.get("steps", [])[:item.get("labelSteps", 0)], own)
+                view = self.steps(view, steps[:count], own)
             else:
                 view = self.view(item, env, 0)
-            if not is_symbol:
+            # As recorded in BarLabels, only a button in a bar's own style gets room beside its label, and no label makes the bar higher.
+            is_plain = item.get("style") == "plain" if is_button else item["kind"] not in ("toggle", "field")
+            if is_symbol:
+                room = 2 if steps[:count] else 7
+                view = Padding(view, 0, room, 0, room)
+            elif not is_plain:
                 end = 16 if "isBare" in item else 12
                 view = Padding(view, 0, end if index == 0 else 2.25, 0, end if index == len(shown) - 1 else 2.25)
             view = Limits(view, [36 if is_symbol else None, None, None, 36, None, None], ("center", "center"))
+            if not is_plain:
+                view = Frame(view, None, 36, ("center", "center"))
             if is_button:
-                view = Control(view, item, {})
+                view = self.steps(Control(view, item, {}), steps[count:], own)
             if item.get("anchor"):
                 view = Anchor(view)
             view.titled = not is_symbol

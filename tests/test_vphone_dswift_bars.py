@@ -106,20 +106,65 @@ class Bars(unittest.TestCase):
         self.assertEqual([len(found) for found in glasses], [2, 2])
         self.assertNotEqual(*glasses)
 
-    def test_the_label_of_a_bar_button_keeps_its_background(self):
+    def test_labels_of_bar_buttons_with_a_look_of_their_own(self):
+        """The places are those of BarLabels."""
+        _, trees = self.exercise("""
+            struct Root: View {
+                @State private var page = 0
+                var pill: some View { Text("Save").bold().foregroundColor(.white).padding(10).background(Color.green).frame(height: 30).cornerRadius(15) }
+                @ViewBuilder var item: some View {
+                    switch page {
+                    case 0: Button {} label: { pill }
+                    case 1: Button {} label: { Image(systemName: "plus").frame(width: 60, height: 60).accessibilityLabel("Save") }
+                    case 2: Button {} label: { Text("Save").padding(.horizontal, 20) }
+                    case 3: Button("Save") {}.padding(.horizontal, 20)
+                    case 4: Button("Save") {}.background(Color.green)
+                    default: Button {} label: { pill }.buttonStyle(.plain)
+                    }
+                }
+                var body: some View {
+                    NavigationStack {
+                        Button("Next") { page += 1 }.toolbar { ToolbarItem(placement: .topBarTrailing) { item } }
+                    }
+                }
+            }
+        """, [["expect", "Save"], *[["tap", "Next"]] * 5])
+        boxes, trees = [], list(trees.values())
+        self.assertEqual(len(trees), 6)
+        for tree in trees:
+            place, = [item["rect"] for item in layout.positions(tree) if "Save" in (item["title"], item.get("label"))]
+            boxes.append(place)
+        # Texts are the width of "Save" here, and 24 points of room beside it.
+        for box, (right, height, room) in zip(boxes, ((382, 36, 44), (382, 36, None), (382, 36, 64), (362, 36, 24), (382, 36, 24), (382, 36, 20))):
+            self.assertAlmostEqual(box[0] + box[2], right, delta=0.7)
+            self.assertAlmostEqual(box[3], height, delta=0.7)
+            if room is None:
+                self.assertAlmostEqual(box[2], 64, delta=0.7)
+            else:
+                self.assertAlmostEqual(box[2] - room, 38, delta=3)
+        for index, shown in enumerate((True, False, False, False, True, True)):
+            self.assertEqual("#34c759" in render(trees[index], phone=True), shown)
+
+    def test_a_pinned_item_stands_right_of_the_overflow_menu(self):
+        """The places are those of OverflowMenus."""
         _, trees = self.exercise("""
             struct Root: View {
                 var body: some View {
                     NavigationStack {
                         Text("Page").toolbar {
-                            Button {} label: { Text("Save").foregroundColor(.white).padding(10).background(Color.green).frame(height: 30).cornerRadius(15) }
+                            ToolbarItem(placement: .topBarPinnedTrailing) { Button("Settings", systemImage: "gear") {} }
+                            ToolbarOverflowMenu { Button("About", systemImage: "info") {} }
+                            ToolbarItem(placement: .topBarLeading) { Button("Both", systemImage: "star") {}.labelStyle(.titleAndIcon) }
                         }
                     }
                 }
             }
-        """, [["expect", "Page"]])
-        self.assertEqual(self.places(trees[0])["Save"][3], 36)
-        self.assertIn("#34c759", render(trees[0], phone=True))
+        """, [["expect", "More"], ["expect", "Settings"], ["tap", "More"], ["expect", "About"]])
+        self.assertGreater(self.places(trees[0])["Both"][2], 60)
+        places = {item.get("label") or item["title"]: item["rect"] for item in layout.positions(trees[0])}
+        for name, apples in (("More", (285, 66, 38, 36)), ("Settings", (339, 66, 43, 36))):
+            for ours, other in zip(places[name], apples):
+                self.assertAlmostEqual(ours, other, delta=0.7)
 
     def test_a_bare_bar_item_reaches_the_margin(self):
         """The places are those of ToolbarGroups."""
