@@ -1,5 +1,5 @@
 @_spi(Resources) import SwiftUI
-import UIKit
+@_spi(Resources) import UIKit
 
 /// A link's card: its title over its site, without a picture. Its look is a guess, not Apple's.
 open class LPLinkView: UIView {
