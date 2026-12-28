@@ -380,6 +380,8 @@ private final class ViewRecord<V: View>: Record {
     /// The screen as it shows, without the rows out of view.
     private var screenNodes: [Node] = []
     private var hidden: Set<[Identity]> = []
+    /// Set once a view is a slider, stepper or picker.
+    var adjusting: Adjusting?
     /// Set once a view uses `preferredColorScheme`.
     var settleScheme: (@MainActor (ViewTree) -> Bool)?
     weak var focus: FieldFocus? {

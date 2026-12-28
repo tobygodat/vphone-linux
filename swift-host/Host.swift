@@ -300,10 +300,14 @@ extension Node {
                     if op == "expect" { trace.failure! += root.lostItems }
                     break
                 }
-            } else if op == "swipe" || op == "move" || op == "scroll" {
+            } else if ["swipe", "move", "scroll", "slide", "adjust", "pick"].contains(op) {
                 SideEffects.begin(step: trace.completed + 1)
-                let answer = op == "scroll" ? root.windowing.map { $0.perform(step, on: root) } : root.rowActions.map { $0.perform(step, in: tree) }
-                if let failure = answer ?? "Nothing to \(op): this screen has no list" {
+                let failure: String? = switch op {
+                case "scroll": root.windowing.map { $0.perform(step, on: root) } ?? "Nothing to \(op): this screen has no list"
+                case "swipe", "move": root.rowActions.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no list with actions"
+                default: root.adjusting.map { $0.perform(step, in: tree) } ?? "Nothing to \(op): this screen has no slider, stepper or picker"
+                }
+                if let failure {
                     trace.failure = failure
                     break
                 }
@@ -329,6 +333,14 @@ extension Node {
                 let matches = leaves.filter {
                     ($0.tap != nil || $0.enter != nil || $0.kind == "progress" && op == "value") && ($0.identifier == target || $0.label == target || $0.title == target)
                         && (!enabledOnly || $0.disabled != true)
+                }
+                if op == "value", matches.isEmpty, let found = root.adjusting?.value(of: target, in: tree) {
+                    guard found == step[2] else {
+                        trace.failure = "Expected \(step[2].debugDescription), got \(found?.debugDescription ?? "no value")"
+                        break
+                    }
+                    trace.completed += 1
+                    continue
                 }
                 guard matches.count == 1, let control = matches.first else {
                     let kind = enabledOnly ? "enabled control" : "control"
@@ -404,7 +416,7 @@ extension Node {
             let current = settled(root)
             #endif
             trace.frames.removeAll(keepingCapacity: true)
-            if ["tap", "enter", "enterEnabled", "swipe", "move", "scroll"].contains(op), !sameScreen(tree, current) {
+            if ["tap", "enter", "enterEnabled", "swipe", "move", "scroll", "slide", "adjust", "pick"].contains(op), !sameScreen(tree, current) {
                 trace.failure = "Stale screen: content changed before the action. Restart exploration."
             } else {
                 tree = current

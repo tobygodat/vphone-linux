@@ -202,6 +202,8 @@ struct Node {
     /// What Lists.swift knows about a list and its rows.
     var row: Note?
     var list: Note?
+    /// How a check changes the value of a slider, stepper or picker.
+    var adjust: Note?
     /// How far this list or scroll view is scrolled.
     var spot: ScrollSpot?
     /// The IDs that name this view, for `scrollTo` and for building only the rows in view.
@@ -260,6 +262,11 @@ class Note {
     func json() throws -> String { "" }
 }
 protocol RowMarking: AnyObject { func mark(_ nodes: [Node], _ offset: Int, at place: [Identity]) -> [Node] }
+@MainActor protocol Adjusting: AnyObject {
+    func perform(_ step: [String], in tree: [Node]) -> String?
+    /// The value of a control, or nil if there isn't exactly one with that name.
+    func value(of target: String, in tree: [Node]) -> String??
+}
 @MainActor protocol RowActing: AnyObject {
     func close()
     func perform(_ step: [String], in tree: [Node]) -> String?
@@ -357,8 +364,9 @@ extension View {
     }
     /// The inner of two tints wins. A nil one goes back to the control's own color, whatever is around it.
     public func tint(_ color: Color?) -> some View { modify { $0.tint = $0.tint ?? color ?? Color(hex: "automatic") } }
-    @ViewBuilder public func accentColor(_ color: Color?) -> some View {
-        if let color { tint(color) } else { self }
+    /// What `Color.accentColor` and controls without a tint are drawn in. The inner one wins, and nil is blue again.
+    public func accentColor(_ color: Color?) -> some View {
+        modify { $0.order(.effect("[\"accent\",\"\(color?.rawValue ?? "accentColor")\"]")) }
     }
     @_disfavoredOverload public func navigationTitle(_ title: String) -> some View { modify { $0.navigationTitle = title } }
     public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.title) }
@@ -586,7 +594,14 @@ public struct Toggle: View, Primitive {
         let label = label()
         // Read when placed, so that a change redraws the toggle and not the body it is written in.
         body = Group { tree in
-            tree.render(label.control("toggle", value: isOn.wrappedValue ? "on" : "off") { isOn.wrappedValue.toggle() })
+            let nodes = tree.render(label.control("toggle", value: isOn.wrappedValue ? "on" : "off") { isOn.wrappedValue.toggle() })
+            guard tree.environment.hidesLabels else { return nodes }
+            return nodes.map { node in
+                var node = node
+                node.text.append(TextSetting(key: "labelHidden", value: "true"))
+                node.ordered = true
+                return node
+            }
         }
     }
 }
@@ -768,7 +783,6 @@ private extension ViewTree {
                 return []
             }
             guard depth < keys.count else {
-                if legacy && depth == 0 && links.isEmpty && items.isEmpty { return nodes }
                 return [navigationColumn(for: nodes, items, selections: selections, inherited: inherited)]
             }
             inherited = displayMode(of: nodes) ?? inherited
