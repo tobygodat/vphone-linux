@@ -87,9 +87,10 @@ extension View {
         background(alignment: .center) { shape.fill(style) }
     }
     public func background(in shape: some Shape) -> some View { background(BackgroundStyle(), in: shape) }
-    /// Like SwiftUI, a style without a shape also fills the safe area that the view touches.
+    /// Like SwiftUI, a style without a shape also fills the safe area that the view touches. A gradient keeps its size, and its last
+    /// colors go on.
     public func background(_ style: some ShapeStyle, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View {
-        background(alignment: .center) { if edges.isEmpty { Rectangle().fill(style) } else { Rectangle().fill(style).ignoresSafeArea(edges: edges) } }
+        background(alignment: .center) { if edges.isEmpty { Rectangle().fill(style) } else { Rectangle().fill(style).modify { $0.order(.effect("[\"safeArea\",\"kept\"" + edges.names.sorted().map { ",\"\($0)\"" }.joined() + "]")) } } }
     }
     public func background(ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View { background(BackgroundStyle(), ignoresSafeAreaEdges: edges) }
 }

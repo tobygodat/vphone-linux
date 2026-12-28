@@ -194,6 +194,9 @@ class SwiftLayout(unittest.TestCase):
             with self.subTest(form):
                 back = [r for r in ET.fromstring(render(tree, phone=True)).findall(".//{*}rect") if r.get("width") == "402"][-1]
                 self.assertEqual((back.get("y"), back.get("height")), place)
+                # As recorded in StyleEdges, the gradient has the same colors at the same places whether or not it goes on outside.
+                for shade in ET.fromstring(render(tree, phone=True)).findall(".//{*}linearGradient"):
+                    self.assertEqual((shade.get("y1"), shade.get("y2")), ("62", "840"))
 
     def test_padding_keeps_its_place_among_backgrounds(self):
         (tree,) = self.exercise("""
