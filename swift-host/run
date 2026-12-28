@@ -21,7 +21,7 @@ from render import app_fonts, leaves, picture, render
 
 HERE = Path(__file__).resolve().parent
 ARITY = {"expect": 2, "absent": 2, "tap": 2, "submit": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "pump": 2, "swipe": 3, "move": 3,
-         "scroll": 2, "did": 3, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3, "taps": 3, "press": 3, "drag": 3, "pointer": 3}
+         "scroll": 2, "did": 3, "appearance": 2, "slide": 3, "adjust": 3, "pick": 3, "taps": 3, "press": 3, "drag": 3, "pinch": 3, "rotate": 3, "pointer": 3, "spread": 3, "pan": 3}
 
 MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
@@ -94,6 +94,8 @@ def needs_observation(text):
     """Apple's Foundation offers @Observable too."""
     return observes(text) and not re.search(rb"^\s*(@\w+\s+)*import\s+(SwiftUI|Observation)\b", text, re.M)
 
+POINTS = r"-?[0-9]{1,6}(?:\.[0-9]{1,3})?"
+
 
 def validate_step(name, i, step):
     if (
@@ -110,6 +112,17 @@ def validate_step(name, i, step):
     if step[0] == "pump" and not (re.fullmatch(r"[0-9]{1,5}(\.[0-9]+)?", step[1]) and float(step[1]) <= 60000):
         raise ValueError(f"{name} step {i}: pump needs 0–60000 milliseconds")
 
+    if step[0] == "pan" and not re.fullmatch(fr"(by|to)( {POINTS} {POINTS})+|end( {POINTS} {POINTS})?", step[2]):
+        raise ValueError(f'{name} step {i}: pan needs "by" or "to" with distances right and down, or "end"')
+
+
+def joined(last, step):
+    """One step for two that belong to the same movement of a finger or wheel, or None."""
+    if last and last[:2] == step[:2] and last[0] in ("pan", "spread"):
+        kind, _, more = step[2].partition(" ")
+        if kind in ("by", "to", "move") and last[2].startswith(kind + " "):
+            return [*last[:2], f"{last[2]} {more}"]
+
 
 def plain(steps):
     """The steps with the time of a pump as a string, like every other argument."""
@@ -121,7 +134,7 @@ class Script:
     def __init__(self, steps):
         self.data = json.dumps(steps).encode()
         self.count = len(steps)
-        self.eventual = any(step[0] in ("eventually", "pump") for step in steps)
+        self.eventual = any(step[0] in ("eventually", "pump", "pointer", "spread", "pan") for step in steps)
 
     def decode(self):
         return json.loads(self.data)

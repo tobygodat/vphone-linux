@@ -11,6 +11,8 @@ let comparison;
 let listing = 0;
 let stopFilm = () => {};
 const pointer = trackPointer($("#screen"), () => current?.state === "running" && !busy(), send);
+const scroll = trackScroll($("#screen"), () => current?.state === "running" && !busy(), send, pointer);
+const pinch = trackPinch($("#screen"), () => current?.state === "running" && !busy(), send);
 
 const size = kib => kib < 1024 ? `${kib} KiB` : `${(kib / 1024).toFixed(1)} MiB`;
 
@@ -219,8 +221,13 @@ async function load() {
 function send(step) {
   const {queue} = current;
   const last = queue.at(-1);
+  const joined = last && join(last, step);
+  if (joined) {
+    queue[queue.length - 1] = joined;
+    return run(current);
+  }
   if (last && last[0] !== "tap" && last[0] === step[0] && last[1] === step[1] &&
-      (step[0] !== "pointer" || moving(last) && moving(step))) queue.pop();
+      (!touches(step) || moving(last) && moving(step))) queue.pop();
   queue.push(step);
   run(current);
 }
@@ -344,6 +351,8 @@ function route() {
   const next = sessions.get(Number(location.hash.slice(1)));
   if (next === current) return;
   pointer.cancel();
+  scroll.cancel();
+  pinch.cancel();
   current = next;
   controls.replaceChildren();
   stopFilm();

@@ -464,6 +464,10 @@ private final class ViewRecord<V: View>: Record {
     /// Set once a view has a gesture.
     var touching: Touching?
     var windowing: Windowing?
+    #if VPHONE_EVENTUALLY
+    /// Set once there is a scroll view.
+    var panning: Panning?
+    #endif
     /// Set once a view asks where it is.
     var geometry: Settling?
     /// Whether the views being placed are rows of a list or lazy stack.
