@@ -244,6 +244,8 @@ final class ScrollSpot {
 }
 @MainActor protocol Windowing: AnyObject {
     func rows(at path: [Identity]) -> RowShowing
+    /// Whether the rows being built are those of a lazy stack or grid, not of a list.
+    var isLazyStack: Bool { get }
     /// The screen without the views out of view, and the places of those. nil if rows have to be built first.
     func settle(_ nodes: [Node]) -> (nodes: [Node], hidden: Set<[Identity]>)?
     /// Whether something scrolled since `settle`.
@@ -643,12 +645,15 @@ public struct Divider: View, Primitive {
 }
 
 public struct ForEach: View, Primitive {
-    fileprivate let rows: [(AnyHashable, Group)]
+    fileprivate var rows: [(AnyHashable, Group)]
     fileprivate var tagsAreOffsets = false
+    /// Some elements have the ID of one before them. As on iOS, that one shows in their place.
+    fileprivate var repeats = false
     var edits: RowMarking?
 
     public var body: Group {
         return Group { tree in
+            if repeats { return repeated(in: tree) }
             guard tree.windows, !tree.namesRows, tree.tabs == nil, let window = tree.windowing?.rows(at: tree.path) else {
                 return rows.enumerated().flatMap { row($0, $1, in: tree) }
             }
@@ -673,13 +678,32 @@ public struct ForEach: View, Primitive {
         }
     }
 
+    /// A lazy stack leaves the repeated rows out, and a list or other stack shows the first one again.
+    private func repeated(in tree: ViewTree) -> [Node] {
+        var known: [AnyHashable: [Node]] = [:]
+        if tree.windows, tree.windowing?.isLazyStack == true {
+            var copy = self
+            (copy.repeats, copy.rows) = (false, rows.filter { known.updateValue([], forKey: $0.0) == nil })
+            return tree.render(copy.body)
+        }
+        return rows.enumerated().flatMap { offset, item in
+            let nodes = known[item.0] ?? tree.render(item.1, at: .item(item.0))
+            known[item.0] = nodes
+            return finish(nodes, offset, item.0, in: tree)
+        }
+    }
+
     private func row(_ offset: Int, _ item: (AnyHashable, Group), in tree: ViewTree) -> [Node] {
-        var nodes = tree.render(item.1, at: .item(item.0))
-        nodes = edits?.mark(nodes, offset, at: tree.path + [.item(item.0)]) ?? nodes
-        if tree.namesCells { for index in nodes.indices { nodes[index].cell = Cell(item.0, of: nil, in: nodes[index].cell) } }
+        finish(tree.render(item.1, at: .item(item.0)), offset, item.0, in: tree)
+    }
+
+    private func finish(_ nodes: [Node], _ offset: Int, _ id: AnyHashable, in tree: ViewTree) -> [Node] {
+        var nodes = nodes
+        nodes = edits?.mark(nodes, offset, at: tree.path + [.item(id)]) ?? nodes
+        if tree.namesCells { for index in nodes.indices { nodes[index].cell = Cell(id, of: nil, in: nodes[index].cell) } }
         if tree.namesRows {
             if nodes.count != 1 { Host.unsupported = "Picker needs one Text per ForEach option." }
-            let tag = tagsAreOffsets ? AnyHashable(offset) : item.0
+            let tag = tagsAreOffsets ? AnyHashable(offset) : id
             for i in nodes.indices { nodes[i].tag = nodes[i].tag ?? tag }
         }
         return nodes
@@ -703,12 +727,17 @@ public struct ForEach: View, Primitive {
         var rows: [(AnyHashable, Group)] = []
         for element in data {
             let key = element[keyPath: id]
-            guard key == key, seen.insert(key).inserted else {
-                Host.unsupported = "ForEach has a duplicate or invalid ID. Use stable, unique IDs."
+            guard key == key else {
+                Host.unsupported = "ForEach has an ID that is not equal to itself. Use stable, unique IDs."
                 self.rows = []
                 return
             }
-            rows.append((AnyHashable(key), content(element)))
+            if seen.insert(key).inserted {
+                rows.append((AnyHashable(key), content(element)))
+            } else {
+                repeats = true
+                rows.append(rows.first { $0.0 == AnyHashable(key) }!)
+            }
         }
         self.rows = rows
     }

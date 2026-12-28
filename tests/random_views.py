@@ -23,7 +23,7 @@ import Observation
 
 struct Pair: Equatable { var left = 0; var right = "r" }
 struct Loose { var number = 0; var words = ["w"] }
-struct Entry: Identifiable, Equatable { let id: Int; var count = 0 }
+struct Entry: Identifiable, Hashable { let id: Int; var count = 0 }
 enum Mode: Equatable { case plain, counted(Int), named(String) }
 
 @Observable final class Model {

@@ -72,7 +72,7 @@ extension Node {
 @MainActor private func lazy(_ kind: String, _ content: Group, _ tracks: [GridItem]? = nil, spacing: CGFloat?, _ change: @escaping (inout Node) -> Void) -> Group {
     Group { tree in
         let spot = tree.scrollSpot()
-        let children = Windows.rows(in: tree, spot) { tree.render(content) }
+        let children = Windows.rows(in: tree, spot, isLazyStack: true) { tree.render(content) }
         var node = Node(kind: kind, children: children, gap: spacing.map { Double($0) } ?? 8, isSpaced: spacing != nil, ordered: true,
                         list: LazyNote(tracks, key: spot))
         change(&node)

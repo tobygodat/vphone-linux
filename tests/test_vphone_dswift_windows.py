@@ -278,6 +278,33 @@ class Windows(unittest.TestCase):
                 run = self.rows(content, {"all": [["tap", "r1 0"], ["scroll", "r50 0"], ["tap", "r50 0"], ["scroll", "r1 1"], ["scroll", "r50 1"], ["expect", "r50 1"]]})["all"]
                 self.assertNotIn("r1", self.names(run["trees"][2]))
 
+    def test_repeated_ids_show_the_first_row_with_that_id(self):
+        """As recorded on iOS 27.2 in the case RepeatedIDs."""
+        source = """import SwiftUI
+struct Item: Identifiable { let id: Int?; let name: String }
+struct Root: View {
+    @State private var items = [Item(id: nil, name: "Salt"), Item(id: nil, name: "Oil"), Item(id: 3, name: "Rice"), Item(id: nil, name: "Egg"), Item(id: 3, name: "Peas")]
+    @State private var kind = 0
+    var body: some View {
+        VStack {
+            HStack { ForEach(0..<3, id: \\.self) { n in Button("Kind \\(n)") { kind = n } }; Button("Remove first") { items.removeFirst() } }
+            switch kind {
+            case 0: VStack { rows }
+            case 1: List { rows }
+            default: ScrollView { LazyVStack { rows } }
+            }
+        }
+    }
+    var rows: some View { ForEach(items) { item in Text(item.name).onAppear { print("appear \\(item.name)") } } }
+}
+"""
+        run = self.run_app(source, {"all": [["expect", "Rice"], ["tap", "Kind 1"], ["tap", "Kind 2"], ["tap", "Remove first"], ["tap", "Kind 1"], ["tap", "Kind 0"]]})["all"]
+        self.assertTrue(run["ok"], run.get("error"))
+        shown = [[item["title"] for item in layout.positions(tree) if item["kind"] == "text"] for tree in run["trees"]]
+        first, later = ["Salt", "Salt", "Rice", "Salt", "Rice"], ["Oil", "Rice", "Oil", "Rice"]
+        self.assertEqual(shown, [first, first, ["Salt", "Rice"], ["Oil", "Rice"], later, later])
+        self.assertEqual([run["log"].count(f"appear {name}") for name in ("Salt", "Rice", "Oil", "Egg", "Peas")], [3, 5, 2, 0, 0])
+
     def test_a_grid_settles_when_its_rows_share_lines(self):
         source = """import SwiftUI
 struct Trio: View { let n: Int; var body: some View { Text("a\\(n)"); Text("b\\(n)"); Color.red.frame(width: 90, height: 60) } }

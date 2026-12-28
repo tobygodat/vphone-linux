@@ -498,7 +498,7 @@ NavigationStack {
 
 `NavigationLink` also accepts `destination: SomeView()` with a title or a button-style label. Links and Back are ordinary buttons in the trace. Use `["tap", "Frames"]`, `["tap", "Back"]`, or `["tap", "vphone.back"]` if your app has another **Back** control. Only the top screen participates in actions and assertions.
 
-Set `.navigationTitle` or `.navigationBarTitle` on the content inside the stack. One title per screen appears as text for `expect`. `NavigationView` supports one root. Without links it keeps its previous title metadata only.
+Set `.navigationTitle` or `.navigationBarTitle` on the content inside the stack. The title appears as text for `expect`. If a screen sets several, the first and innermost one counts, as on iOS. `NavigationView` supports one root.
 
 In **Phone layout**, a top-level stack reserves space above the body for its title and a leading Back chevron on pushed screens. Automatic and large titles appear below the controls. Use `.navigationBarTitleDisplayMode(.inline)` for a compact title beside Back. A `List` can take up the remaining height unless `.frame(height:)` sets its own. This approximates the initial layout, not scrolling or title collapse.
 
@@ -506,7 +506,25 @@ New captures mark the stack with `navigationBar` (`large` or `inline`). Recordin
 
 In Phone layout, a plain text `NavigationLink` in a `List` takes the available row width, with a trailing disclosure mark when it fits. The label and mark share one target. Other controls keep their own targets. A list under a navigation bar groups these rows and separates them with fine lines. Links with explicit button styles, backgrounds, frames or symbols keep their own presentation. New traces distinguish links inside lists with `navigationLink: true` on the existing button; older traces never infer links from button names.
 
-The host rebuilds covered views and follows the selected links by structural position and collection ID. Keep those identities stable until Back. A disappearing link fails the scenario. Popping drops that screen's local state, not changes written through bindings. Nested navigation containers, path or value routing, deep links, programmatic dismissal and system gestures are unsupported.
+The host rebuilds covered views and follows the selected links by structural position and collection ID. Keep those identities stable until Back. A disappearing link fails the scenario. Popping drops that screen's local state, not changes written through bindings. Nested navigation containers, split views and system gestures are unsupported.
+
+#### Paths, values and bindings
+
+```swift
+NavigationStack(path: $path) {
+    List(orders) { order in NavigationLink(order.name, value: order) }
+        .navigationDestination(for: Order.self) { OrderPage(order: $0) }
+        .navigationDestination(isPresented: $showsHelp) { Help() }
+}
+```
+
+- `path` is a `NavigationPath` or an array of one type. A link appends its value, and Back, `dismiss` and `presentationMode` remove it. Your code can append or remove several values at once.
+- A link whose type has no `navigationDestination` does nothing. If your code appends such a value, a yellow warning sign shows, as on iOS. A link whose value is `nil` is disabled.
+- `navigationDestination(isPresented:)` and `(item:)`, and links with `isActive:` or `tag:selection:`, open a screen while their binding says so and reset it on Back. A link with an `EmptyView` as label stays invisible.
+- Screens that values open always lie below those that bindings and plain links open. So a value link on such a screen changes the path, but its screen shows only after Back. iOS does the same.
+- `NavigationPath.codable` saves and restores the path. Types and values are stored as text that only this host is sure to read.
+
+The screens, titles and most of the order of `onAppear`, `onChange` and `onDisappear` match recordings from iOS 27.2. When several values open at once, the screens between appear too, but iOS runs them in another order.
 
 ### Lists and forms
 
@@ -568,7 +586,7 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 Try `./swift-host/preview swift-host/examples/TrailKit/*.swift`. Pack the jacket, enter a note, then reverse the list. The note moves with the jacket. Hide it and show it again: only the jacket resets. **Log** writes a row's note to the parent through a binding.
 
-The host matches children by view type, builder position and conditional branch. Inside `ForEach`, use stable, unique IDs, not offsets into a changing list. A row keeps its `@State` when its inputs change under the same ID. A missing row or replaced branch loses its state at the next rebuild. Accessibility identifiers select controls; they do not identify state.
+The host matches children by view type, builder position and conditional branch. Inside `ForEach`, use stable, unique IDs, not offsets into a changing list. If several elements have the same ID, iOS shows the first of them in place of each, and only once in a lazy stack, and so does the host. A row keeps its `@State` when its inputs change under the same ID. A missing row or replaced branch loses its state at the next rebuild. Accessibility identifiers select controls; they do not identify state.
 
 `@StateObject private var ledger = Ledger()` creates the `ObservableObject` when the view is installed, before its first `body`, even if the view never reads it. The object lasts as long as `@State`. Later initializers for the same view identity do not replace it. As on Apple platforms, `@Published` does not trigger `withObservationTracking`. `@Observable` does.
 

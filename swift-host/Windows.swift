@@ -228,6 +228,7 @@ private extension Node {
     /// How often the current screen was placed.
     private var passes = 0
     private(set) var isDue = false
+    private(set) var isLazyStack = false
 
     static func of(_ tree: ViewTree) -> Windows {
         if let windows = tree.windowing as? Windows { return windows }
@@ -237,11 +238,11 @@ private extension Node {
     }
 
     /// Renders the rows of a list or lazy stack.
-    static func rows(in tree: ViewTree, _ spot: ScrollSpot, _ content: () -> [Node]) -> [Node] {
+    static func rows(in tree: ViewTree, _ spot: ScrollSpot, isLazyStack: Bool = false, _ content: () -> [Node]) -> [Node] {
         let windows = of(tree)
-        let outer = (tree.windows, windows.container, tree.tabs, tree.namesRows)
-        (tree.windows, windows.container, tree.tabs, tree.namesRows) = (true, spot, nil, false)
-        defer { (tree.windows, windows.container, tree.tabs, tree.namesRows) = outer }
+        let outer = (tree.windows, windows.container, tree.tabs, tree.namesRows, windows.isLazyStack)
+        (tree.windows, windows.container, tree.tabs, tree.namesRows, windows.isLazyStack) = (true, spot, nil, false, isLazyStack)
+        defer { (tree.windows, windows.container, tree.tabs, tree.namesRows, windows.isLazyStack) = outer }
         return content()
     }
 
