@@ -46,6 +46,15 @@ private final class TouchSpot: Placing {
         if isFound { spot.finger = (probe.box.x + probe.box.width / 2, probe.box.y + probe.box.height / 2) }
         return spot
     }
+
+    static func locate(_ play: Play, _ mark: TouchMark, _ target: String?, _ tree: ViewTree) -> PlaceMark {
+        let spot = find(mark, target, in: tree)
+        if let origin = play.origin {
+            let box = origin.mark === mark ? spot.box : find(origin.mark, nil, in: tree).box
+            spot.finger = (box.x + origin.x, box.y + origin.y)
+        }
+        return spot
+    }
 }
 
 public struct DragGesture: Gesture {
@@ -70,9 +79,9 @@ public struct DragGesture: Gesture {
     }
 
     public func _recognizer() -> _Recognizer<Value> {
-        _Recognizer(steps: ["drag"], locate: { _, mark, target, tree in TouchSpot.find(mark, target, in: tree) }) { [self] play, start in
+        _Recognizer(steps: ["drag"], locate: TouchSpot.locate) { [self] play, start in
             guard let touch = play.touch(from: start), let spot = play.spot as? TouchSpot else { return _Moments() }
-            let now = Date()
+            let now = play.origin == nil ? Date() : Date(timeIntervalSince1970: 0)
             var places = touch.moves.filter { $0.time > start }
             // After a long press, a drag starts from where the finger first moves to.
             if start <= touch.down { places.insert((touch.down, 0, 0), at: 0) }
@@ -86,7 +95,7 @@ public struct DragGesture: Gesture {
                       startLocation: spot.point(coordinateSpace, from.x, from.y))
             }
             return _Moments(moments: zip(places[first...], values).map { .init(time: $0.time, kind: .changed, value: $1) }
-                            + [.init(time: touch.up, kind: .ended, value: values.last)], success: (places[first].time, touch.up))
+                            + [.init(time: touch.up, kind: touch.cancelled ? .cancelled : .ended, value: values.last)], success: (places[first].time, touch.up))
         }
     }
 }
@@ -104,7 +113,7 @@ public struct SpatialTapGesture: Gesture {
 
     public func _recognizer() -> _Recognizer<Value> {
         let tap = TapGesture(count: count)._recognizer()
-        return _Recognizer(steps: tap.steps, locate: { _, mark, target, tree in TouchSpot.find(mark, target, in: tree) }) { [coordinateSpace] play, start in
+        return _Recognizer(steps: tap.steps, locate: TouchSpot.locate) { [coordinateSpace] play, start in
             guard let spot = play.spot as? TouchSpot else { return _Moments() }
             return tap.recognize(play, start).map { Value(location: spot.point(coordinateSpace, 0, 0)) }
         }

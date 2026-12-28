@@ -240,6 +240,8 @@ class Note {
 }
 protocol RowMarking: AnyObject { func mark(_ nodes: [Node], _ offset: Int, at place: [Identity]) -> [Node] }
 @MainActor protocol Touching: AnyObject {
+    func picture(_ nodes: [Node]) -> [Node]
+    func cancel(on root: ViewTree) -> Bool
     /// Runs one step. Returns why it can't, or nil if no view with that name has a gesture.
     func perform(_ step: [String], in tree: [Node], on root: ViewTree) -> String??
     /// Whether the text or control had a gesture and took the tap.
