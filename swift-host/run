@@ -19,7 +19,7 @@ from pathlib import Path
 from render import leaves, render
 
 HERE = Path(__file__).resolve().parent
-ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "swipe": 3, "move": 3, "did": 3, "appearance": 2}
+ARITY = {"expect": 2, "absent": 2, "tap": 2, "enter": 3, "enterEnabled": 3, "value": 3, "eventually": 3, "pump": 2, "swipe": 3, "move": 3, "did": 3, "appearance": 2}
 
 MODEL_NAMES = ("protocol Combine.ObservableObject", "struct Combine.Published")
 
@@ -56,13 +56,21 @@ def validate_step(name, i, step):
         re.fullmatch(r"[1-9][0-9]{0,4}", step[2]) and int(step[2]) <= 60000
     ):
         raise ValueError(f"{name} step {i}: eventually needs 1–60000 milliseconds as a string")
+    if step[0] == "pump" and not (re.fullmatch(r"[0-9]{1,5}(\.[0-9]+)?", step[1]) and float(step[1]) <= 60000):
+        raise ValueError(f"{name} step {i}: pump needs 0–60000 milliseconds")
+
+
+def plain(steps):
+    """The steps with the time of a pump as a string, like every other argument."""
+    return [["pump", f"{step[1]:g}"] if isinstance(step, list) and len(step) == 2 and step[0] == "pump"
+            and type(step[1]) in (int, float) else step for step in steps]
 
 
 class Script:
     def __init__(self, steps):
         self.data = json.dumps(steps).encode()
         self.count = len(steps)
-        self.eventual = any(step[0] == "eventually" for step in steps)
+        self.eventual = any(step[0] in ("eventually", "pump") for step in steps)
 
     def decode(self):
         return json.loads(self.data)
@@ -104,6 +112,7 @@ def scenarios(pairs, *, compact=False):
             raise ValueError(f"Missing or duplicate scenario name: {name!r}")
         if not isinstance(steps, list) or not steps:
             raise ValueError(f"{name}: expected a list of steps")
+        steps = plain(steps)
         for i, step in enumerate(steps, 1):
             validate_step(name, i, step)
         if not any(s[0] in ("expect", "value", "eventually", "did") for s in steps):
@@ -553,6 +562,14 @@ def exploration(app, timeout, live):
             signal.alarm(0)
 
 
+def picture(frame, **more):
+    if "motion" not in frame:
+        return render(frame["tree"], **more)
+    import motion
+
+    return motion.draw(frame["motion"], **more)
+
+
 def capture(app, directory, result):
     path = directory / "trace.json"
     if not path.is_file():
@@ -569,7 +586,7 @@ def capture(app, directory, result):
     for frame in trace["frames"]:
         svg = f"{frame['step']:03d}.svg"
         if not trace.get("drawn"):
-            data = render(frame["tree"]).encode()
+            data = picture(frame).encode()
             with open(f"{directory}/{svg}", "wb") as file:
                 file.write(data)
             for attribute, names in (("symbol", symbols["without_icon"]), ("missing", symbols["missing_on_ios"])):

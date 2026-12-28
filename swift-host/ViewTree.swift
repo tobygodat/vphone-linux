@@ -11,6 +11,16 @@ enum Identity: Hashable {
     case id(AnyHashable)
     case beside
     case presented(AnyHashable)
+
+    #if VPHONE_EVENTUALLY
+    /// Whether views at this place can come and go.
+    var isChosen: Bool {
+        switch self {
+        case .branch, .item, .id, .screen, .presented: true
+        default: false
+        }
+    }
+    #endif
 }
 
 #if VPHONE_COMBINE
@@ -193,7 +203,7 @@ struct Reports {
         return reader
     }
 
-    fileprivate func mark(_ part: Reading.Part) {
+    func mark(_ part: Reading.Part) {
         if part == .body { bodyChanged = true } else { resultChanged = true }
         var above = parent
         while let record = above, !record.insideChanged {
@@ -266,6 +276,9 @@ private final class ViewRecord<V: View>: Record {
     private var cells: [AnyObject] = []
     private var environment: EnvironmentValues
     private var readsEnvironment = false
+    #if VPHONE_EVENTUALLY
+    private var mover: Mover?
+    #endif
 
     init(_ view: V, key: [Identity], depth: Int, parent: Record?, in tree: ViewTree) {
         self.view = view
@@ -280,6 +293,9 @@ private final class ViewRecord<V: View>: Record {
         if tree.isRedrawing { Inputs.checkObjects(of: view, new) } else if Inputs.isSame(view, new) { return }
         #else
         guard !Inputs.isSame(view, new) else { return }
+        #endif
+        #if VPHONE_EVENTUALLY
+        Motion.current?.retarget(&mover, from: view, to: new, for: self)
         #endif
         view = new
         attach(in: tree)
@@ -317,7 +333,11 @@ private final class ViewRecord<V: View>: Record {
     override func runBody(in tree: ViewTree) {
         // The same view may stand in two places, and its body has to read the values of this one.
         if readsEnvironment, isRepeated { attach(in: tree) }
+        #if VPHONE_EVENTUALLY
+        let view = mover?.moved(view) ?? view
+        #else
         let view = view
+        #endif
         result = Reading.track { view.body.group }
     }
 }
@@ -523,7 +543,24 @@ private final class ViewRecord<V: View>: Record {
     func render(_ group: Group, id: some Hashable) -> [Node] { render(group, at: .id(AnyHashable(id))) }
     func render(beside group: Group) -> [Node] { render(group, at: .beside) }
 
+    #if VPHONE_EVENTUALLY
+    var shownNodes: [Node] { root.nodes }
+
+    /// Builds a screen in the middle of an action, for changes with an animation of their own. What appears is told later.
+    func rebuild() {
+        mark()
+        if root.isMarked { build() }
+    }
+    #endif
+
     private func build() {
+        #if VPHONE_EVENTUALLY
+        if let motion = Motion.current { return motion.around(self, construct) }
+        #endif
+        construct()
+    }
+
+    private func construct() {
         Host.buildingBody = true
         defer { Host.buildingBody = false }
         place(root)
@@ -574,11 +611,26 @@ private final class ViewRecord<V: View>: Record {
         default: break
         }
         switch group.content {
-        case .ready(let nodes): return nodes
+        case .ready(let nodes):
+            #if VPHONE_EVENTUALLY
+            if let motion = Motion.current, let identity, identity.isChosen {
+                var nodes = nodes
+                motion.stamp(&nodes, at: path + [identity])
+                return nodes
+            }
+            #endif
+            return nodes
         case .deferred(let build):
             guard let identity else { return build(self) }
             path.append(identity)
             defer { path.removeLast() }
+            #if VPHONE_EVENTUALLY
+            if let motion = Motion.current, identity.isChosen {
+                var nodes = build(self)
+                motion.stamp(&nodes, at: path)
+                return nodes
+            }
+            #endif
             return build(self)
         }
     }

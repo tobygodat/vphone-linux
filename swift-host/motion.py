@@ -1,0 +1,553 @@
+"""Draw a moment between two screens, for the `pump` step.
+
+The host sends the screen that it is moving to and, for each change that is still moving, the screens before and after it and
+how far each of its animations is. Both are laid out here. A view stands where it does now, plus what is left of its way in each
+change, as on Apple, where animations of one value add up. Nothing here runs for other screens.
+"""
+
+import math
+from contextlib import contextmanager
+
+import layout
+import paint
+from layout import Builder, Canvas, Effect, Paint, Rect, Wrapper
+
+NUMBERS = {"opacity", "shadow", "blur", "solidBlur", "scale", "rotate"}
+
+
+class Step(list):
+    """A modifier with its place on the screen and the number of the animation that it moves with."""
+
+
+class Nodes(list):
+    """The views in one container, with those that are on their way out."""
+
+    ghosts = ()
+
+
+def annotate(nodes, place, animation, build, members):
+    """Copies of the nodes that know their place, and the animation of the change `build` that applies to each."""
+    result, plain = Nodes(), 0
+    result.place = place
+    here = members.setdefault(place, {})
+    for node in nodes:
+        if "id" in node:
+            name = tuple(node["id"])
+        else:
+            name, plain = plain, plain + 1
+        own = (*place, (name, node["kind"], bool(node.get("isSymbol"))))
+        scopes = {}
+        for step, when, which in node.get("scopes", ()):
+            if when is None or when == build:
+                scopes.setdefault(step, which)
+        steps, now = [], animation
+        given = node.get("steps", [])
+        for index in range(len(given), -1, -1):
+            now = scopes.get(index, now)
+            if index == 0:
+                break
+            step = Step(given[index - 1])
+            step.place, step.animation = (*own, index), now
+            if step[0] in ("behind", "front", "mask"):
+                step[2] = annotate(step[2], step.place, now, build, members)
+            steps.append(step)
+        node = {**node, "steps": steps[::-1], "at": own, "animation": now}
+        for key in ("children", "content", "backdrop"):
+            if key in node:
+                node[key] = annotate(node[key], (*own, key), now, build, members)
+        here[own] = animation, node.get("transit")
+        result.append(node)
+    return result
+
+
+class Moving(Builder):
+    """Builds views that ask the canvas where they are at this moment."""
+
+    def __init__(self, draw, watched=()):
+        super().__init__(draw)
+        self.watched = watched
+
+    def view(self, node, env, axis=None):
+        view = super().view(node, env, axis)
+        return Passing(view, node["at"]) if node.get("at") in self.watched else view
+
+    def plain(self, node, env, axis):
+        return self.haunted(super().plain(node, env, axis), node.get("children"))
+
+    @staticmethod
+    def haunted(view, nodes):
+        return Haunted(view, nodes.ghosts) if getattr(nodes, "ghosts", None) else view
+
+    def steps(self, view, steps, env):
+        for step in steps:
+            view = super().steps(view, [step], env)
+            if step[0] in ("behind", "front", "mask"):
+                view.back = self.haunted(view.back, step[2])
+            elif type(view) is Effect:
+                view = MovingEffect(view, step)
+            elif type(view) is Paint:
+                view = MovingPaint(view, step)
+        return view
+
+
+class MovingEffect(Effect):
+    def __init__(self, view, step):
+        super().__init__(view.child, view.kind, *view.values)
+        self.origin = step
+
+    def place(self, x, y, width, height, draw):
+        if self.kind == "offset":
+            dx, dy = draw.values(self.origin)[1:]
+            with draw.shifted(dx, dy):
+                self.child.place(x + dx, y + dy, width, height, draw)
+            return
+        box = draw.moved(self.origin.place, self.origin.animation, Rect(x, y, *self.size(width, height)))
+        kind, *values = draw.values(self.origin)
+        with draw.effect(kind, values, box):
+            self.child.place(x, y, width, height, draw)
+
+
+class MovingPaint(Paint):
+    def __init__(self, view, step):
+        super().__init__(view.child, view.step)
+        self.origin = step
+
+    def place(self, x, y, width, height, draw):
+        box = draw.moved(self.origin.place, self.origin.animation, Rect(x, y, *self.size(width, height)))
+        kind, *values = draw.values(self.origin)
+        if kind == "corners":
+            with draw.clip(box, values[0]):
+                self.child.place(x, y, width, height, draw)
+            return
+        if kind == "fill":
+            color, radius, shadow = values
+            draw.rect(box, draw.color(color), radius, shadow)
+            if not (radius or shadow):
+                draw.spill(box, draw.color(color))
+        self.child.place(x, y, width, height, draw)
+        if kind == "border":
+            draw.outline(box, draw.color(values[0]), values[1])
+
+
+class Passing(Wrapper):
+    """A view that comes or goes."""
+
+    def __init__(self, child, place):
+        super().__init__(child)
+        self.where = place
+
+    def place(self, x, y, width, height, draw):
+        box = Rect(x, y, *self.size(width, height))
+        draw.stood(self, box, width, height)
+        self.passing(self.child, x, y, width, height, draw, box, draw.looks(self.where))
+
+    def passing(self, child, x, y, width, height, draw, box, looks):
+        if not looks:
+            child.place(x, y, width, height, draw)
+            return
+        (kind, *values), *rest = looks
+        if kind == "offset":
+            with draw.shifted(*values):
+                self.passing(child, x + values[0], y + values[1], width, height, draw, box, rest)
+            return
+        with draw.effect(kind, values, Rect(x, y, box.w, box.h)):
+            self.passing(child, x, y, width, height, draw, box, rest)
+
+
+class Haunted(Wrapper):
+    """A container with views that are on their way out of it. They stay where they were, over the others."""
+
+    def __init__(self, child, ghosts):
+        super().__init__(child)
+        self.ghosts = ghosts
+
+    def place(self, x, y, width, height, draw):
+        super().place(x, y, width, height, draw)
+        dx, dy = draw.shift
+        for view, box, proposal in self.ghosts:
+            start = len(draw.lines)
+            view.place(box.x + dx, box.y + dy, *proposal, draw)
+            draw.lines[start:] = [ghostly(line) for line in draw.lines[start:]]
+
+
+def ghostly(line):
+    """A view that leaves can be seen, but is no element of the screen any more."""
+    line = layout.re.sub(r' data-hit="[^"]*"', "", line)
+    return line.replace("<text ", '<text data-aside="" ')
+
+
+class Still(Canvas):
+    """Notes where everything stands in one of the screens, without drawing it."""
+
+    def __init__(self, phone, dark):
+        super().__init__(phone, dark)
+        self.shift = 0, 0
+        self.spots, self.seen_values, self.stands = {}, {}, {}
+
+    @contextmanager
+    def shifted(self, dx, dy):
+        before = self.shift
+        self.shift = before[0] + dx, before[1] + dy
+        yield
+        self.shift = before
+
+    def unshifted(self, box):
+        return box._replace(x=box.x - self.shift[0], y=box.y - self.shift[1])
+
+    def moved(self, place, animation, box):
+        self.spots.setdefault(place, self.unshifted(box))
+        return box
+
+    def values(self, step):
+        self.seen_values[step.place] = list(step)
+        return list(step)
+
+    def look(self, node, env, box):
+        """The parts of a shape or text that can move, with its style as a list of colors."""
+        style = env.get("paint") or {"kind": "color", "color": env.get("foreground", "primary")}
+        self.seen_values[node["at"]] = numbers(node, style, self, env)
+
+    def looks(self, place):
+        return ()
+
+    def stood(self, view, box, width, height):
+        self.stands[view.where] = view, self.unshifted(box), (width, height)
+
+    def fill(self, node, env, box):
+        self.moved(node["at"], None, box)
+        self.look(node, env, box)
+
+    def label(self, view, placed, box):
+        if "at" in view.node:
+            self.moved(view.node["at"], None, box)
+            self.look(view.node, view.env, box)
+            self.seen_values[(*view.node["at"], "text")] = view, placed
+
+    def symbol(self, node, env, box):
+        if "at" in node:
+            self.moved(node["at"], None, box)
+            self.look(node, env, box)
+
+    @contextmanager
+    def control(self, node, env, box, chrome):
+        if "at" in node:
+            self.moved((*node["at"], "control"), None, box)
+        yield
+
+
+def color(canvas, style, env):
+    """The color of a plain style as four channels, or None for a gradient."""
+    if "stops" in style or style["kind"] == "soft":
+        return None
+    return list(paint.channels(canvas.solid(style, env)))
+
+
+def numbers(node, style, canvas, env):
+    result = {key: node[key] for key in ("radius", "line", "innerLine", "inset") if key in node}
+    for key in ("trim", "corners", "cornerSize"):
+        if key in node:
+            result[key] = list(node[key])
+    if node["kind"] == "text" and not node.get("isSymbol"):
+        result["size"] = canvas.typeface(env)[0]
+    solid = color(canvas, style, env)
+    if solid:
+        result["color"] = solid
+    elif "stops" in style:
+        result["stops"] = [[at, *paint.channels(canvas.color(name))] for at, name in style["stops"]]
+    return result
+
+
+def spell(channels):
+    return "#" + "".join(f"{min(255, max(0, round(channel))):02x}" for channel in channels)
+
+
+def way(now, before, after, left):
+    """`now`, plus the part of the way from `before` to `after` that is left. Lists move number by number."""
+    if isinstance(now, list):
+        if not (isinstance(before, list) and isinstance(after, list) and len(now) == len(before) == len(after)):
+            return now
+        return [way(*parts, left) for parts in zip(now, before, after)]
+    if any(type(value) not in (int, float) for value in (now, before, after)):
+        return now
+    return now + (before - after) * left
+
+
+class Between(Still):
+    """Draws the views of the last screen where they are at this moment."""
+
+    def __init__(self, phone, dark, updates):
+        super().__init__(phone, dark)
+        self.updates = updates
+
+    def changes(self, place, name):
+        """What each change did to a value, with how much of it is still to come."""
+        for update in self.updates:
+            before, after = getattr(update.before, name).get(place), getattr(update.after, name).get(place)
+            if before is None or after is None or before == after:
+                continue
+            left = update.left(place, name)
+            if left:
+                yield before, after, left
+
+    def moved(self, place, animation, box):
+        for before, after, left in self.changes(place, "spots"):
+            box = Rect(*(now + (a - b) * left for now, a, b in zip(box, before, after)))
+        return box._replace(w=max(0, box.w), h=max(0, box.h))
+
+    def values(self, step):
+        kind, *now = step
+        for before, after, left in self.changes(step.place, "seen_values"):
+            if before[0] != kind or after[0] != kind:
+                continue
+            for index, (a, b) in enumerate(zip(before[1:], after[1:])):
+                if index >= len(now) or a == b:
+                    continue
+                if isinstance(a, str) and isinstance(b, str):
+                    now[index] = spell(way(*(list(paint.channels(self.color(name))) for name in (now[index], a, b)), left))
+                elif isinstance(a, dict) and isinstance(b, dict) and a.get("shape") == b.get("shape"):
+                    now[index] = {key: way(value, a.get(key), b.get(key), left) for key, value in now[index].items()}
+                else:
+                    now[index] = way(now[index], a, b, left)
+        if kind == "opacity":
+            now[0] = min(1, max(0, now[0]))
+        elif kind in ("blur", "solidBlur", "shadow", "corners"):
+            now[0] = max(0, now[0])
+        return [kind, *now]
+
+    def changed(self, node, env):
+        """The node and its surroundings with the numbers and colors that it has now."""
+        style = env.get("paint") or {"kind": "color", "color": env.get("foreground", "primary")}
+        own = numbers(node, style, self, env)
+        start = dict(own)
+        for before, after, left in self.changes(node["at"], "seen_values"):
+            for key in before.keys() | after.keys():
+                # A line or trim that was not there is its usual value.
+                usual = {"radius": 0, "inset": 0, "trim": [0, 1]}.get(key)
+                a, b = before.get(key, usual), after.get(key, usual)
+                if a is not None and b is not None and key in {**own, "trim": 0, "radius": 0, "inset": 0}:
+                    own[key] = way(own.get(key, usual), a, b, left)
+        if own == start:
+            return node, env, None
+        node = {**node, **{key: value for key, value in own.items() if key in ("line", "innerLine", "inset", "trim", "corners", "cornerSize", "radius")}}
+        if "trim" in node:
+            node["trim"] = [min(1, max(0, value)) for value in node["trim"]]
+        for key in ("radius", "line", "innerLine"):
+            if key in node:
+                node[key] = max(0, node[key])
+        if "color" in own and own["color"] != start.get("color"):
+            env = {**env, "paint": None, "foreground": spell(own["color"])}
+        if "stops" in own:
+            env = {**env, "paint": {**env["paint"], "stops": [[at, spell(channels)] for at, *channels in own["stops"]]}}
+        return node, env, own.get("size")
+
+    def fill(self, node, env, box):
+        box = self.moved(node["at"], None, box)
+        node, env, _ = self.changed(node, env)
+        Canvas.fill(self, node, env, box)
+
+    def symbol(self, node, env, box):
+        if "at" in node:
+            box = self.moved(node["at"], None, box)
+            node, env, _ = self.changed(node, env)
+        Canvas.symbol(self, node, env, box)
+
+    def label(self, view, placed, box):
+        if "at" not in view.node:
+            Canvas.label(self, view, placed, box)
+            return
+        place = view.node["at"]
+        spot = self.moved(place, None, box)
+        node, env, size = self.changed(view.node, view.env)
+        own = view.font
+        old = next(((before[0], before[1], left) for before, after, left in self.changes((*place, "text"), "seen_values")
+                    if before[0].title != after[0].title), None)
+        if env is not view.env:
+            view = type(view)(node, env, self, color=view.color, lines=view.limit)
+            placed = view.setting.set(box.w, None)
+        box = box._replace(x=spot.x, y=spot.y)
+        fade = min(1, max(0, old[2])) if old else 0
+        if fade:
+            before, lines, _ = old
+            start = len(self.lines)
+            with self.effect("opacity", [fade], box):
+                Canvas.label(self, before, lines, box._replace(w=before.size(None, None)[0]))
+            self.lines[start:] = [ghostly(line) for line in self.lines[start:]]
+        with self.effect("opacity", [1 - fade], box) if fade else layout.nullcontext():
+            scale = size / own if size and size != own else 1
+            with self.turned(box, scale, 0, 0, scale, (0, 0)) if scale != 1 else layout.nullcontext():
+                Canvas.label(self, view, placed, box)
+
+    @contextmanager
+    def control(self, node, env, box, chrome):
+        if "at" in node:
+            box = self.moved((*node["at"], "control"), None, box)
+        with Canvas.control(self, node, env, box, chrome):
+            yield
+
+    def looks(self, place):
+        """The steps that show how far a view is from being away. Coming and going both move one number between 0 and 1."""
+        share, transit, here = 1.0, None, False
+        for update in self.updates:
+            old, new = (place in screen.members.get(place[:-1], {}) for screen in (update.before, update.after))
+            here = new
+            if old != new:
+                share += (int(old) - int(new)) * update.passing(place, new)
+                transit = (update.after if new else update.before).members[place[:-1]][place][1] or transit
+        share = share if here else share - 1
+        away = 1 - share
+        if abs(away) < 1e-9:
+            return []
+        looks = [["opacity", 0]] if transit is None else transit[0 if here else 1]
+        view, box, _ = self.passing_box(place)
+        return [step for look in looks for step in part_of(look, away, box)]
+
+    def passing_box(self, place):
+        for update in reversed(self.updates):
+            for screen in (update.after, update.before):
+                if place in screen.stands:
+                    return screen.stands[place]
+        return None, Rect(0, 0, 0, 0), None
+
+    def stood(self, view, box, width, height):
+        pass
+
+
+def part_of(look, away, box):
+    """One look of a transition for a view that is `away` of the way out."""
+    kind, *values = look
+    if kind == "opacity":
+        return [["opacity", min(1, max(0, 1 - away * (1 - values[0])))]]
+    if kind == "move":
+        across, down = {"leading": (-1, 0), "trailing": (1, 0), "top": (0, -1), "bottom": (0, 1)}[values[0]]
+        return [["offset", across * box.w * away, down * box.h * away]]
+    if kind == "offset":
+        return [["offset", *(value * away for value in values)]]
+    if kind == "scale":
+        return [["scale", *(1 + (value - 1) * away for value in values[:2]), *values[2:]]]
+    if kind == "blur":
+        return [["blur", max(0, values[0] * away)]]
+    active, identity = values
+    return [[a[0], *(way(b, a, b, away) for a, b in zip(a[1:], b[1:]))] for a, b in zip(reversed(active), reversed(identity))
+            if a[0] == b[0] and a[0] in NUMBERS | {"offset"}]
+
+
+class Screen(Still):
+    """One screen of a change, laid out."""
+
+    def __init__(self, tree, phone, outside, build):
+        super().__init__(phone, bool(tree) and tree[0].get("dark", False) is True)
+        self.members = {}
+        self.tree = annotate(tree, (), outside, build, self.members)
+
+    def lay(self, watched):
+        show(self, self.tree, watched)
+
+
+class Update:
+    """One change that is still moving."""
+
+    def __init__(self, change, phone):
+        self.parts = change["parts"]
+        self.outside = change["outside"]
+        self.before = Screen(change["before"], phone, self.outside, change["build"])
+        self.after = Screen(change["after"], phone, self.outside, change["build"])
+        self.animations = {}
+        gather(self.after.tree, self.animations)
+
+    def rest(self, animation):
+        return 0 if animation is None else 1 - self.parts[animation]
+
+    def left(self, place, name):
+        while place and place not in self.animations:
+            place = place[:-1]
+        return self.rest(self.animations.get(place, self.outside))
+
+    def passing(self, place, arrives):
+        """How much is left of the way of a view that comes or goes. Its transition may bring an animation."""
+        screen = self.after if arrives else self.before
+        inside, transit = screen.members[place[:-1]][place]
+        around = inside if arrives else self.left(place[:-1], None)
+        own = transit and transit[2 if arrives else 3]
+        if own is not None:
+            return self.rest(own)
+        return self.rest(around) if arrives else around
+
+    def passed(self):
+        for container in self.before.members.keys() & self.after.members.keys():
+            old, new = self.before.members[container].keys(), self.after.members[container].keys()
+            yield from old ^ new
+
+
+def gather(nodes, animations):
+    for node in nodes:
+        animations[node["at"]] = node["animation"]
+        for step in node["steps"]:
+            animations[step.place] = step.animation
+            if step[0] in ("behind", "front", "mask"):
+                gather(step[2], animations)
+        for key in ("children", "content", "backdrop"):
+            gather(node.get(key, ()), animations)
+
+
+def show(canvas, tree, watched):
+    """Draws a screen as layout.py does, with views that know their place."""
+    canvas.builder = lambda: Moving(canvas, watched)
+    canvas.start()
+    return layout.scene(canvas, tree)
+
+
+def haunt(nodes, ghosts):
+    """Puts the views that are on their way out in the containers that they left."""
+    nodes.ghosts = ghosts.get(nodes.place, ())
+    for node in nodes:
+        for step in node["steps"]:
+            if step[0] in ("behind", "front", "mask"):
+                haunt(step[2], ghosts)
+        for key in ("children", "content", "backdrop"):
+            if key in node:
+                haunt(node[key], ghosts)
+
+
+def canvas(motion, phone, kind=Between):
+    """The canvas of a moment, drawn."""
+    updates = [Update(change, phone) for change in motion["updates"]]
+    watched = {place for update in updates for place in update.passed()}
+    for update in updates:
+        update.before.lay(watched)
+        update.after.lay(watched)
+    members = {}
+    tree = annotate(motion["now"], (), None, None, members)
+    ghosts, gone = {}, set()
+    for update in reversed(updates):
+        for place in update.passed():
+            if place in gone or place in members.get(place[:-1], {}) or place not in update.before.stands:
+                continue
+            gone.add(place)
+            ghosts.setdefault(place[:-1], []).append(update.before.stands[place])
+    haunt(tree, ghosts)
+    drawn = kind(phone, bool(tree) and tree[0].get("dark", False) is True, updates)
+    for _ in range(3):
+        extra = show(drawn, tree, watched)
+        if extra < 1 or drawn.height + extra > layout.MAX_HEIGHT:
+            break
+        drawn.height += math.ceil(extra)
+    return drawn
+
+
+def draw(motion, *, phone=False):
+    return canvas(motion, phone).svg()
+
+
+def positions(motion):
+    """The named elements of the moment in an iPhone 17 Pro's window, with those on their way out."""
+    found = []
+
+    class Named(Between):
+        def mark(self, node, box):
+            box, self.cell = self.cell or box, None
+            name = node.get("label", node.get("title"))
+            if name is not None:
+                found.append((name, [round(value, 2) for value in self.seen(box)]))
+
+    canvas(motion, True, Named)
+    return found

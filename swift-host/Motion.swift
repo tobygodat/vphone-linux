@@ -1,0 +1,257 @@
+#if VPHONE_EVENTUALLY
+import FoundationEssentials
+
+/// Where the transactions of `.animation` and `.transaction` around a node begin, counted in its steps.
+struct Scope {
+    let step: Int
+    /// The build that this belongs to, or nil if it always counts.
+    let build: Int?
+    let animation: Int?
+}
+
+/// Moments between two screens, for checks that ask for them with `pump`. A virtual clock stands still until a check
+/// moves it. Each build that animates something keeps the screen before it and the one after it. motion.py lays out both
+/// and draws every view as far between them as its animation is.
+@MainActor final class Motion {
+    /// Nil unless a check pumps, so that other runs do none of this.
+    static var current: Motion?
+    /// The transaction of the code that is running now.
+    nonisolated(unsafe) static var given: Transaction?
+    /// Seconds since the app started.
+    nonisolated(unsafe) static var clock = 0.0
+
+    private struct Update {
+        let before: String
+        let after: String
+        let build: Int
+        let start: Double
+        let animations: [Animation]
+        let outside: Int?
+    }
+
+    private(set) var holds = false
+    private var pending: Transaction?
+    private var isBuilding = false
+    private var transaction = Transaction()
+    private var build = 0
+    private var animations: [Animation] = []
+    private var updates: [Update] = []
+    private var places: [[Identity]: Int] = [:]
+    private var hasScreen = false
+    private weak var tree: ViewTree?
+    fileprivate var movers: [ObjectIdentifier: Mover] = [:]
+
+    init(_ tree: ViewTree) { self.tree = tree }
+
+    // MARK: Which animation a change has
+
+    /// Call this before a value changes. Changes with different transactions are built one after the other, as on Apple.
+    nonisolated static func willChange() {
+        guard MainThread.isCurrent else { return }
+        MainActor.assumeIsolated { current?.note() }
+    }
+
+    private func note() {
+        guard !Host.buildingBody else { return }
+        let given = Self.given ?? Transaction()
+        if let pending, pending.animation != given.animation || pending.disablesAnimations != given.disablesAnimations {
+            tree?.rebuild()
+        }
+        pending = given
+    }
+
+    private func index(_ animation: Animation?) -> Int? {
+        guard let animation else { return nil }
+        if let known = animations.firstIndex(of: animation) { return known }
+        animations.append(animation)
+        return animations.count - 1
+    }
+
+    /// Builds one screen and keeps what it animates.
+    func around(_ tree: ViewTree, _ construct: () -> Void) {
+        build += 1
+        (animations, transaction, pending) = ([], pending ?? Transaction(), nil)
+        let before = hasScreen ? json(tree.shownNodes) : ""
+        let outside = index(transaction.animation)
+        construct()
+        defer { hasScreen = true }
+        guard hasScreen, !animations.isEmpty else { return }
+        let after = json(tree.shownNodes)
+        guard before != after else { return }
+        updates.append(Update(before: before, after: after, build: build, start: Self.clock, animations: animations, outside: outside))
+    }
+
+    func scope(_ group: Group, _ change: @escaping (inout Transaction) -> Void) -> Group {
+        Group { tree in self.apply(change, always: true) { tree.render(group) } }
+    }
+
+    private final class Last<Value> {
+        let value: Value
+        init(_ value: Value) { self.value = value }
+    }
+
+    /// The change counts only for builds in which the value is another one.
+    func scope<Value: Equatable>(_ group: Group, when value: Value, _ change: @escaping (inout Transaction) -> Void) -> Group {
+        Group { tree in
+            var isNew = false
+            return tree.keep { (last: Last<Value>?) in
+                isNew = last.map { $0.value != value } ?? false
+                return isNew || last == nil ? Last(value) : last!
+            } _: { _ in
+                isNew ? self.apply(change, always: false) { tree.render(group) } : tree.render(group)
+            }
+        }
+    }
+
+    private func apply(_ change: (inout Transaction) -> Void, always: Bool, _ content: () -> [Node]) -> [Node] {
+        let outer = transaction
+        change(&transaction)
+        let animation = index(transaction.animation)
+        var nodes = content()
+        transaction = outer
+        for i in nodes.indices { nodes[i].scopes.append(Scope(step: nodes[i].steps.count, build: always ? nil : build, animation: animation)) }
+        return nodes
+    }
+
+    /// Gives views from an `if`, a `ForEach` or an `id` a number that stays theirs, to tell the ones that come and go.
+    func stamp(_ nodes: inout [Node], at place: [Identity]) {
+        guard nodes.contains(where: { $0.place == nil }) else { return }
+        let number = places[place] ?? places.count
+        places[place] = number
+        for i in nodes.indices where nodes[i].place == nil { nodes[i].place = [number, i] }
+    }
+
+    // MARK: Numbers of the app's own that move
+
+    func retarget<V>(_ mover: inout Mover?, from old: V, to new: V, for record: Record) {
+        guard let animation = transaction.animation, let old = old as? any Animatable, let new = new as? any Animatable else { return }
+        func open<A: Animatable>(_ old: A) {
+            guard let new = new as? A, !(A.AnimatableData.self == EmptyAnimatableData.self) else { return }
+            let way = new.animatableData - old.animatableData
+            guard way != .zero else { return }
+            let runs = mover as? Runs<A.AnimatableData> ?? Runs(record)
+            runs.add(way, animation)
+            mover = runs
+            movers[ObjectIdentifier(runs)] = runs
+        }
+        open(old)
+    }
+
+    // MARK: The clock
+
+    /// Leaves the animations of the next change unfinished, for a `pump` that follows.
+    func hold(_ flag: Bool) { holds = flag }
+
+    /// Every animation is over, as if a long time had passed.
+    func finish() {
+        updates = []
+        for mover in movers.values { mover.stop() }
+        movers = [:]
+    }
+
+    /// Moves the clock, and stops on the way for each completion.
+    func pump(_ milliseconds: Double, _ settle: () -> [Node]) -> [Node] {
+        let end = Self.clock + milliseconds / 1000
+        for _ in 0..<1000 {
+            guard Host.unsupported == nil, let next = AnimationEnds.next(until: end) else { break }
+            Self.clock = max(Self.clock, next)
+            advance()
+            _ = settle()
+            AnimationEnds.run(until: Self.clock)
+            _ = settle()
+        }
+        Self.clock = end
+        advance()
+        return settle()
+    }
+
+    private func advance() {
+        updates.removeAll { update in update.animations.allSatisfy { $0.curve.part(at: Self.clock - update.start) == nil } }
+        for (key, mover) in movers {
+            mover.move()
+            if mover.isDone { movers[key] = nil }
+        }
+    }
+
+    // MARK: The trace
+
+    private func json(_ nodes: [Node]) -> String {
+        Self.detail = { node in MainActor.assumeIsolated { self.detail(of: node) } }
+        defer { Self.detail = nil }
+        return Node.text(of: nodes)
+    }
+    /// Set while the screens for motion.py are written, which say more than those of the trace.
+    nonisolated(unsafe) static var detail: ((Node) -> String)?
+
+    /// What motion.py needs to draw this moment, or nil if nothing moves.
+    func moment(_ nodes: [Node]) -> String? {
+        guard !updates.isEmpty else { return nil }
+        let list = updates.map { update in
+            let parts = update.animations.map { "\($0.curve.part(at: Self.clock - update.start) ?? 1)" }.joined(separator: ",")
+            return "{\"build\":\(update.build),\"outside\":\(update.outside.map(String.init) ?? "null"),\"parts\":[\(parts)],"
+                + "\"before\":\(update.before),\"after\":\(update.after)}"
+        }
+        return "{\"now\":\(json(nodes)),\"updates\":[\(list.joined(separator: ","))]}"
+    }
+
+    func detail(of node: Node) -> String {
+        var text = ""
+        if let place = node.place { text += ",\"id\":[\(place[0]),\(place[1])]" }
+        if !node.scopes.isEmpty {
+            text += ",\"scopes\":[" + node.scopes.map { scope in
+                "[\(scope.step),\(scope.build.map(String.init) ?? "null"),\(scope.animation.map(String.init) ?? "null")]"
+            }.joined(separator: ",") + "]"
+        }
+        if let transit = node.transit {
+            func looks(_ looks: [String]) -> String { "[" + looks.joined(separator: ",") + "]" }
+            func number(_ animation: Animation?) -> String { index(animation).map(String.init) ?? "null" }
+            text += ",\"transit\":[\(looks(transit.arrival)),\(looks(transit.departure)),"
+                + "\(number(transit.arrivalAnimation)),\(number(transit.departureAnimation))]"
+        }
+        return text
+    }
+}
+
+/// The unfinished animations of one view's own numbers.
+@MainActor class Mover {
+    fileprivate private(set) weak var record: Record?
+    fileprivate init(_ record: Record) { self.record = record }
+    var isDone: Bool { true }
+    fileprivate func move() { record?.mark(.body) }
+    fileprivate func stop() { move() }
+    /// The view with the numbers that it has now.
+    func moved<V>(_ view: V) -> V { view }
+}
+
+private final class Runs<Data: VectorArithmetic>: Mover {
+    private var runs: [(way: Data, animation: Animation, start: Double)] = []
+
+    func add(_ way: Data, _ animation: Animation) { runs.append((way, animation, Motion.clock)) }
+    override var isDone: Bool { runs.isEmpty }
+    override func move() {
+        super.move()
+        runs.removeAll { $0.animation.curve.part(at: Motion.clock - $0.start) == nil }
+    }
+    override func stop() {
+        runs = []
+        super.stop()
+    }
+    override func moved<V>(_ view: V) -> V {
+        guard !runs.isEmpty, let animatable = view as? any Animatable else { return view }
+        func open<A: Animatable>(_ view: A) -> Any {
+            var (view, data) = (view, view.animatableData as! Data)
+            for run in runs { data -= run.way.scaled(by: 1 - (run.animation.curve.part(at: Motion.clock - run.start) ?? 1)) }
+            view.animatableData = data as! A.AnimatableData
+            return view
+        }
+        return open(animatable) as! V
+    }
+}
+
+extension Modified: @preconcurrency Animatable where Modifier: Animatable {
+    var animatableData: Modifier.AnimatableData {
+        get { modifier.animatableData }
+        set { modifier.animatableData = newValue }
+    }
+}
+#endif

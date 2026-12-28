@@ -958,6 +958,11 @@ class Builder:
     def __init__(self, draw):
         self.draw = draw
 
+    @staticmethod
+    def haunted(view, nodes):
+        """For motion.py, which adds the views that are on their way out."""
+        return view
+
     def views(self, nodes, env, axis=None):
         """Outside of a list, a section is only the views in it."""
         return [view for node in nodes for view in
@@ -1215,6 +1220,7 @@ class Canvas:
 
     def __init__(self, phone, dark=False):
         self.phone = phone
+        self.builder = lambda: Builder(self)
         self.dark = dark
         self.palette = shades.palette(phone, dark)
         self.page = "#000" if dark else "#fff" if phone else "#fffefa"
@@ -1744,8 +1750,10 @@ def over(canvas, top, style):
 
 def content(canvas, nodes):
     canvas.open()
-    views = Builder(canvas).views(nodes, {}, 1)
+    builder = canvas.builder()
+    views = builder.views(nodes, {}, 1)
     root = views[0] if len(views) == 1 else Stack(1, views, None, 0.5)
+    root = builder.haunted(root, nodes)
     x, y, w, h = canvas.safe
     cw, ch = root.size(w, h)
     root.place(x + (w - cw) / 2, y + (h - ch) / 2, w, h, canvas)

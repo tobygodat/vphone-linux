@@ -48,11 +48,15 @@ struct Frame {
     let step: Int
     let treeJSON: String
     let waitedMS: Int?
+    var motionJSON: String?
 
-    init(step: Int, tree: [Node], waitedMS: Int? = nil) throws {
+    @MainActor init(step: Int, tree: [Node], waitedMS: Int? = nil) throws {
         self.step = step
         treeJSON = try Node.json(of: tree)
         self.waitedMS = waitedMS
+        #if VPHONE_EVENTUALLY
+        motionJSON = Motion.current?.moment(tree)
+        #endif
     }
 }
 
@@ -67,6 +71,7 @@ struct Frame {
             if index != 0 { json += "," }
             json += "{\"step\":\(frame.step),\"tree\":"
             json += frame.treeJSON
+            if let motion = frame.motionJSON { json += ",\"motion\":" + motion }
             if let elapsed = frame.waitedMS { json += ",\"waited_ms\":\(elapsed)" }
             json += "}"
         }
@@ -260,12 +265,38 @@ extension Node {
     }
     #endif
 
+    #if VPHONE_EVENTUALLY
+    /// Steps that change nothing and take no time.
+    private static let looksOnly: Set<String> = ["expect", "absent", "value", "did"]
+
+    /// The change of the next step stays at its start if a `pump` comes before any other action.
+    private static func holdIfPumped(_ later: ArraySlice<[String]>) {
+        guard let motion = Motion.current else { return }
+        motion.hold(later.first { !looksOnly.contains($0[0]) }?[0] == "pump")
+        if !motion.holds { motion.finish() }
+    }
+    #endif
+
     private static func apply(_ steps: [[String]], on root: ViewTree, tree: inout [Node], trace: inout Trace) throws {
-        for step in steps {
+        for (index, step) in steps.enumerated() {
             if unsupported != nil { break }
             let op = step[0]
             let target = step[1]
             #if VPHONE_EVENTUALLY
+            if let motion = Motion.current {
+                if op == "pump" {
+                    SideEffects.begin(step: trace.completed + 1)
+                    tree = motion.pump(Double(target) ?? 0) { settled(root) }
+                    trace.frames.append(try Frame(step: trace.completed + 1, tree: tree))
+                    if unsupported != nil { break }
+                    trace.completed += 1
+                    continue
+                }
+                if !looksOnly.contains(op) { holdIfPumped(steps[(index + 1)...]) }
+            } else if op == "pump" {
+                trace.failure = "This session finishes every animation at once, so it has no moment to show for pump. Use pump in a check, or in explore without --live."
+                break
+            }
             if op == "eventually" {
                 try waitForText(step, on: root, tree: &tree, trace: &trace)
                 if trace.failure != nil || unsupported != nil { break }
@@ -423,11 +454,11 @@ extension Node {
     static func run(_ view: any View) throws {
         let root = ViewTree(view)
         last = root
-        Launch.finish(root)
         #if VPHONE_EVENTUALLY
         let args = CommandLine.arguments
         if args.count == 5, args[1] == "--swift-host-live",
            let requests = Int32(args[2]), let replies = Int32(args[3]) {
+            Launch.finish(root)
             #if VPHONE_FLOW
             return try Flow.run(root, requests: requests, replies: replies)
             #else
@@ -438,6 +469,13 @@ extension Node {
         var input = ""
         while let line = readLine(strippingNewline: false) { input += line }
         let steps = try JSONDecoder().decode([[String]].self, from: Data(input.utf8))
+        #if VPHONE_EVENTUALLY
+        if steps.contains(where: { $0[0] == "pump" }) {
+            Motion.current = Motion(root)
+            holdIfPumped(steps[...])
+        }
+        #endif
+        Launch.finish(root)
         var tree = settled(root)
         var trace = Trace(frames: [try Frame(step: 0, tree: tree)])
         try apply(steps, on: root, tree: &tree, trace: &trace)

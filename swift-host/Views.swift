@@ -202,6 +202,12 @@ struct Node {
     /// What Lists.swift knows about a list and its rows.
     var row: Note?
     var list: Note?
+    #if VPHONE_EVENTUALLY
+    /// For Motion.swift: who this is among views that come and go, how it does, and the animations around it.
+    var place: [Int]?
+    var transit: Transit?
+    var scopes: [Scope] = []
+    #endif
 }
 
 /// Something rare about a node, kept outside it so that other nodes stay small. Core files name only these three types,
