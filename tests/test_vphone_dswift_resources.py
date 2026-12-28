@@ -190,8 +190,8 @@ class SwiftResources(Case):
             self.assertEqual(many.returncode, 0, output)
 
     def test_uikit_has_the_names_of_the_assets(self):
-        summary = self.view('Image(uiImage: heron).accessibilityLabel("Bird"); Text("Paper").foregroundStyle(Color(UIColor.fieldPaper))',
-                            [["expect", "Bird"], ["expect", "Paper"]], files=self.root / CATALOG, state="var heron: UIImage = .heron")
+        summary = self.view('Image(uiImage: bird).accessibilityLabel("Bird"); Text("Paper").foregroundStyle(Color(UIColor.fieldPaper))',
+                            [["expect", "Bird"], ["expect", "Paper"]], files=self.root / CATALOG, state="var bird: UIImage = .heron")
         nodes = {node["title"]: node for node in titles(self.trace(summary)["frames"][0]["tree"])}
         self.assertIn("HeronImage", nodes)
 
