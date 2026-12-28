@@ -356,10 +356,12 @@ private final class ViewRecord<V: View>: Record {
     /// The `TabView` whose tabs are being built, and the tag of the view being built.
     var tabs: Source?
     var tag: AnyHashable?
+    /// The badge of the tab being built.
+    var badge: Badge?
     /// Whether a `ForEach` gives its rows their IDs as tags, for a `Picker`.
     var namesRows = false
     /// Makes a section from a title and rows, while the views of a list are built.
-    var section: ((Node, [Node]) -> Node)?
+    var section: ((Node?, [Node]) -> Node)?
     let focusChange = Source()
     var screen: NavigationScreen?
     var rowActions: RowActing?
@@ -424,10 +426,12 @@ private final class ViewRecord<V: View>: Record {
 
     func report(link destination: @escaping () -> Group) { reports.links.append((path, destination)) }
 
-    /// Marks the views whose reads are out of date.
-    private func mark() {
+    /// Marks the views whose reads are out of date. Returns whether the app's main thread changed anything.
+    @discardableResult private func mark() -> Bool {
         Outside.lookAll()
-        for reader in Changes.shared.take() { reader.record?.mark(reader.part) }
+        let changes = Changes.shared.take()
+        for reader in changes.readers { reader.record?.mark(reader.part) }
+        return changes.isOwn
     }
 
     var nodes: [Node] {
@@ -444,7 +448,8 @@ private final class ViewRecord<V: View>: Record {
         #if VPHONE_HOT
         var turn = -1
         #endif
-        for _ in 0..<100 {
+        var (own, others) = (0, 0)
+        while own < 100 {
             #if VPHONE_HOT
             turn += 1
             #endif
@@ -472,8 +477,12 @@ private final class ViewRecord<V: View>: Record {
                 again = true
                 cause = "A task changes the views each time they are built"
             }
-            mark()
-            guard root.isMarked || rebuildsAll && again || windowing?.isDue == true else { return screenNodes }
+            let isOwn = mark()
+            let isDue = windowing?.isDue == true
+            guard root.isMarked || rebuildsAll && again || isDue else { return screenNodes }
+            // Another thread may go on for as long as it likes. The next build shows what it does after this one.
+            if again || isOwn || isDue { own += 1 } else { others += 1 }
+            if others == 100 { return screenNodes }
         }
         Host.unsupported = cause + ", so the view never settles."
         return screenNodes
