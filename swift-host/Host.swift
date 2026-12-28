@@ -337,7 +337,7 @@ extension Node {
                 }
                 let enabledOnly = op == "enterEnabled"
                 let matches = leaves.filter {
-                    ($0.tap != nil || $0.enter != nil || ["progress", "dots"].contains($0.kind) && op == "value") && ($0.identifier == target || $0.label == target || $0.title == target)
+                    ($0.tap != nil || $0.enter != nil || op == "value" && ($0.value != nil || ["progress", "dots"].contains($0.kind))) && ($0.identifier == target || $0.label == target || $0.title == target)
                         && (!enabledOnly || $0.disabled != true)
                 }
                 guard matches.count == 1, let control = matches.first else {
