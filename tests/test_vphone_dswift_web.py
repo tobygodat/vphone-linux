@@ -866,6 +866,14 @@ class RealEngine(WebEngine):
         self.assertIn("vphone: NWPathMonitor", log)
         self.assertIn("vphone: mail is not available", log)
 
+    def test_accessory_session_reports_unavailable_without_adding_devices(self):
+        checks = self.work / "accessories.json"
+        checks.write_text(json.dumps({"check": [["eventually", "No accessories", "1500"]]}))
+        report = self.report(FIXTURE / "Accessories.swift", "--checks", checks)
+        self.assertNotIn("lenient_steps", report)
+        self.assertIn("AccessorySetupKit", report["stand_ins"])
+        self.assertIn("ASAccessorySession: accessory setup is unavailable", report["reached"])
+
     def test_bluetooth_reports_unsupported_to_a_late_delegate(self):
         report = self.report(FIXTURE / "Radio.swift", "--checks", FIXTURE / "radio.json")
         self.assertIn("CoreBluetooth", report["stand_ins"])
