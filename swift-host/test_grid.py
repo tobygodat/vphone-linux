@@ -355,6 +355,15 @@ class GridTests(unittest.TestCase):
         self.assertEqual((look(1), look(2), look(3)), (before, before, foreign))
         self.finish()
 
+    def test_an_app_with_swift_data_shares_the_library(self):
+        self.serve(HERE / "examples/Greenhouse.swift", "--sessions", "2")
+        self.assertEqual([row["state"] for row in self.settled()], ["running"] * 2)
+        self.step(1, "enter", "New plant", "Fern")
+        self.assertIn("Fern: 0 l", self.titles(self.step(1, "tap", "Add", revision=2)))
+        self.assertNotIn("Fern: 0 l", self.titles(self.request("/screens/2")))
+        self.finish()
+        self.assertNotIn("own copy", self.server.stderr.read())
+
     def test_an_app_that_shares_the_library_stays_offline(self):
         radio = self.root / "Radio.swift"
         radio.write_text(RADIO)

@@ -407,6 +407,7 @@ For apps that use third-party packages, see [PACKAGES.md](PACKAGES.md).
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
 | [`import CoreData`](#core-data) | Managed objects, relationships, predicates, `@FetchRequest` and classes from the model file. Stores live in memory. No migrations, undo or iCloud. |
+| [`import SwiftData`](#swiftdata) | `@Model`, `@Query`, `#Predicate`, relationships, unique values and model actors, on the Core Data above. No migrations, history, undo or iCloud. |
 | [`import CoreLocation`, `CoreLocationUI`, `MapKit`](#locations-and-maps) | Coordinates, distances, regions, and maps with markers on a plain ground. No location, map pictures, search or directions. |
 | [`import Charts`](#charts) | Bars, lines, areas, points, rules, rectangles and pies with axes, legends, annotations and selection. No 3D, scrolling or function plots. |
 | `import os`, `OSLog` | `Logger` and `os_log` write to the app log, private values too. Locks work. Signposts do nothing. No `OSLogStore`. |
@@ -879,6 +880,23 @@ These differ from iOS:
 - There are no migrations between launches, no undo manager and no iCloud sync. `NSPersistentCloudKitContainer` keeps its data in memory.
 
 The code in [`CoreData`](CoreData) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web), which the [web engine](#run-apps-the-default-host-cant-compile) also uses. See its [license and our changes](notices/SwiftUIWeb.txt).
+
+### SwiftData
+
+An app that imports `SwiftData` gets models, containers, contexts, `@Query` and `@ModelActor` on top of [Core Data](#core-data). Other apps don't compile, load or link any of it. Try it with the [Greenhouse example](examples/Greenhouse.swift):
+
+```sh
+./vphone swift swift-host/examples/Greenhouse.swift --checks swift-host/examples/greenhouse.json
+```
+
+- **The first build of such an app also compiles a compiler plugin** for `@Model`, in about a second. Later builds reuse it.
+- Relationships with their delete rules and inverses, `@Attribute(.unique)`, `#Unique`, `rollback` and `#Predicate` follow a [recording of Apple's SwiftData](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/SwiftDataModels.main.json). `@Query` shows the same results as [on iOS](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/SwiftDataQuery.main.json), but iOS runs a view's `body` twice after a save and we run it once.
+- **Stores last as long as the process**, as with Core Data, so each scenario starts with an empty one. Several configurations share the first one's store.
+- **A fetch reads every object of its type**, then filters and sorts in Swift. With 10,000 objects, one fetch took about 0.07 s on a busy desktop.
+- **The main context saves by itself** 15 seconds after a change, unless `autosaveEnabled` is off. iOS does it between 10 and 20 seconds after one. In a check, only [`eventually`](#check-your-own-code) lets that time pass, and the scenario then needs a longer `--timeout`.
+- A `let` property of a model is kept like a `var`, as on iOS. Xcode refuses it in Swift 6 mode.
+
+Migration plans and `cloudKitDatabase` compile, but there is never an old store to migrate, and nothing goes to iCloud. `@Query` changes its results at once, without its animation. Setting an `undoManager` stops the app with a message. History (`fetchHistory`) doesn't compile.
 
 ### Locations and maps
 

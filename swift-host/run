@@ -37,7 +37,7 @@ def combine_sources(text):
 
 def observes(text):
     """Only @Observable apps pay for loading the Observation library."""
-    return re.search(rb"\b(Observable|Observation\w*|withObservationTracking)\b", text)
+    return re.search(rb"\b(Observable|Observation\w*|withObservationTracking|import SwiftData)\b", text)
 
 
 def needs_icu(text):
@@ -357,7 +357,7 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
         host_flags.extend(["-D", "VPHONE_FLOW"])
     if len(combine) > 1:
         host_flags.extend(["-D", "VPHONE_COMBINE"])
-    if pooled or any(map(observes, texts)):
+    if pooled or any(map(observes, [*texts, *(packages.texts() if packages else [])])):
         host_flags.extend(["-D", "VPHONE_OBSERVATION"])
     if support.view_locale:
         host_flags.extend(["-D", "VPHONE_VIEW_LOCALE"])
@@ -464,27 +464,29 @@ def build(args, *, eventual=False, portable=False, pooled=False, flow=False, hos
             objects = [library / source.with_suffix(".o").name for source in native]
             if incremental and library.parent != cache:
                 objects[0] = shutil.copyfile(objects[0], tmp / "Batch.o")
-            supports = {}
+            supports, macros = {}, support.macros(compile_source, make_once, compiler, cache, tmp)
             for name, module_files in support.built():
                 names = [supports[other].name for other in BUILT_ON.get(name, ())]
-                place = cache / ("support-" + key(fingerprints(module_files), [name, *names], library.name))
+                plugin_flags = macros if name == "SwiftData" else []
+                place = cache / ("support-" + key(fingerprints(module_files), [name, *names, *map(str, plugin_flags)], library.name))
                 supports[name] = make_once(place, lambda: support.build(
-                    name, module_files, compile_source, flags, clang, library, tmp / f"support-{name}", supports))
+                    name, module_files, compile_source, flags + plugin_flags, clang, library, tmp / f"support-{name}", supports))
             shared = [*supports.values()]
             modules = support.link(supports, whole=bool(hot))
             built = []
             if packages:
                 needed = [supports[name] for name, _ in packages.support.built()]
-                built = packages.build(compile_source, make_once, flags, library, needed, cache, tmp)
+                kept = macros if "SwiftData" in packages.support.modules else []
+                built = packages.build(compile_source, make_once, flags + kept, library, needed, cache, tmp)
                 modules = [*packages.link(built, whole=bool(hot)), *modules]
             if hot:
                 includes = [library / "include", *shared, *built]
                 emitted = hot.describe(tmp, includes, [*models, *support.modules])
                 objects.extend(["-emit-executable", *emitted])
-            command = flags + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
+            command = flags + macros + app_flags + support.overlay(tmp) + ["-I", library / "include", *objects, *inputs, *modules, *host, library / "Combine.o", "-o"]
             if pooled:
                 includes = [option for folder in (library / "include", *shared, *built) for option in ("-I", folder)]
-                compile_source(flags + app_flags + support.overlay(tmp) + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
+                compile_source(flags + macros + app_flags + support.overlay(tmp) + [*includes, *inputs, "-emit-object", *(emitted if hot else []), "-o", tmp / "app.o"])
                 one_library.link(compile_source, compiler, clang, tmp, library, modules, "FoundationNetworking" in support.modules,
                                  program=bool(hot_host), hot=bool(hot))
             elif incremental:

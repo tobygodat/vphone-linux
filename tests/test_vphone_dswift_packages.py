@@ -177,6 +177,83 @@ public func word(_ n: Int) -> String {
         built = self.run_app(plan, "names")
         self.assertTrue(built["ok"], built)
 
+    @unittest.skipUnless(shutil.which("swiftc"), "needs Swift")
+    def test_an_app_and_its_package_have_swift_data_models(self):
+        """The app and the package each have a model. The app keeps both, in a normal build and while --hot patches it."""
+        notes = """import Foundation
+import SwiftData
+@Model public final class Note {
+    @Attribute(.unique) public var text: String
+    public var stars = 0
+    public init(_ text: String) { self.text = text }
+}
+public func starred(_ context: ModelContext) throws -> [Note] {
+    try context.fetch(FetchDescriptor<Note>(predicate: #Predicate { $0.stars > 0 }, sortBy: [SortDescriptor(\\Note.text)]))
+}
+"""
+        app = """import Greetings
+import SwiftData
+import SwiftUI
+@Model final class Plant {
+    var name: String
+    init(_ name: String) { self.name = name }
+}
+@main struct Hello: App {
+    var body: some Scene { WindowGroup { Root() }.modelContainer(for: [Plant.self, Note.self], inMemory: true) }
+}
+struct Root: View {
+    @Query private var plants: [Plant]
+    @Query(sort: \\Note.text) private var notes: [Note]
+    @Environment(\\.modelContext) private var context
+    private var summary: String { "\\(plants.count) plants, \\(notes.map(\\.text)), \\(try! starred(context).count) starred" }
+    var body: some View {
+        VStack {
+            Text(summary)
+            Button("Add") { context.insert(Plant("Fern")); context.insert(Note("water it")); try! context.save() }
+            Button("Star") { notes[0].stars += 1 }
+        }
+    }
+}
+"""
+        only = "import Greetings\nimport SwiftUI\n@main struct Hello: App { var body: some Scene { WindowGroup { Text(Note(\"kept\").text) } } }\n"
+        plan = self.package(**{"Sources/Greetings/One/Text.swift": notes, "Sources/Words/Words.swift": "public let word = 1\n"})
+        checks = self.work / "checks.json"
+
+        def run(steps, name):
+            checks.write_text(json.dumps({"check": steps}))
+            result = subprocess.run([ROOT / "swift-host/run", self.source, "--checks", checks, "--packages", plan, "--output", self.work / name],
+                                    capture_output=True, text=True, check=False)
+            built = json.loads(result.stdout)
+            self.assertTrue(built["ok"], built)
+
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.work / "cache")}):
+            self.source.write_text(only)
+            run([["expect", "kept"]], "package only")
+            self.source.write_text(app)
+            run([["expect", "0 plants, [], 0 starred"], ["tap", "Add"], ["expect", '1 plants, ["water it"], 0 starred'],
+                 ["tap", "Star"], ["expect", '1 plants, ["water it"], 1 starred']], "both")
+            start = ("import sys; from pathlib import Path; sys.path[:0] = sys.argv[1:3]; import vphone_swift; plan = Path(sys.argv[3]); "
+                     "vphone_swift.package_plan = lambda args: (plan, [plan]); sys.argv[1:] = ['explore', '--live', '--hot', sys.argv[4]]; "
+                     "sys.exit(vphone_swift.main())")
+            process = subprocess.Popen([sys.executable, "-c", start, ROOT / "tools", ROOT / "swift-host", plan, self.source],
+                                       text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.addCleanup(process.communicate)
+            self.addCleanup(process.kill)
+
+            def send(*step):
+                process.stdin.write(json.dumps(step) + "\n")
+                process.stdin.flush()
+                return json.loads(process.stdout.readline() or json.dumps({"ended": process.stderr.read()}))
+
+            self.assertTrue(json.loads(process.stdout.readline() or json.dumps({"ok": process.stderr.read()}))["ok"] is True)
+            self.assertTrue(send("tap", "Add")["ok"])
+            self.source.write_text(app.replace(" plants, ", " in pots, "))
+            self.assertEqual(send("reload").get("reload"), "patched")
+            self.assertTrue(send("expect", '1 in pots, ["water it"], 0 starred')["ok"])
+            self.source.write_text(app.replace("var name: String\n", "var name: String\n    var age = 0\n"))
+            self.assertEqual(send("reload").get("reload"), "restarted")
+            self.assertTrue(send("expect", "0 plants, [], 0 starred")["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()
