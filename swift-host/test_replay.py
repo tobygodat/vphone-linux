@@ -132,6 +132,22 @@ class ReplayTests(unittest.TestCase):
         for op in arity:
             self.assertRegex(page, rf"[{{ ]{op}: \"")
 
+    @unittest.skipUnless(sync_playwright and shutil.which("chromium"), "Needs Playwright and chromium")
+    def test_replay_describes_a_slide_a_step_and_a_date(self):
+        worker = self.record()
+        steps = [["slide", "Volume", "0.6"], ["adjust", "Guests", "up"], ["pick", "Day", "2026-09-25"]]
+        self.results[0].update(steps=steps, frames=[f"{n:03}.svg" for n in range(4)])
+        (worker / "trace.json").write_text(json.dumps({"completed": 3, "frames": [frame(n, str(n)) for n in range(4)]}))
+        self.generate()
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(executable_path=shutil.which("chromium"))
+            page = browser.new_page(offline=True)
+            page.goto(self.output.as_uri())
+            self.assertEqual(page.locator("ol button span").all_text_contents(), [
+                "Launch", "Slide Volume to 0.6", "Adjust Guests up", "Set Day to 2026-09-25",
+            ])
+            browser.close()
+
     def test_selection_requires_a_match_and_a_complete_report(self):
         self.record()
         for choice in ("0", "-1", "1.5", "2", "10001", "first-failure"):

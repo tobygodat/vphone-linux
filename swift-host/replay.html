@@ -157,6 +157,7 @@ const message = $("#message");
 const image = $("img");
 const layout = $("#phone");
 const verbs = {tap: "Tap", enter: "Enter", enterEnabled: "Enter in enabled field", value: "Check",
+               slide: "Slide", adjust: "Adjust", pick: "Set",
                expect: "Expect", absent: "Expect absent", eventually: "Wait for", did: "Check that the app did",
                swipe: "Swipe", move: "Move", scroll: "Scroll to", appearance: "Switch the phone to"};
 let current, selected, last, layouts, variants;
@@ -177,8 +178,8 @@ function describe(i) {
   if (op === "maestro") return `${value} (${target})`;
   let label = `${verbs[op]} ${target}`;
   if (op === "scroll" && !isNaN(target)) return `Scroll by ${target} points`;
-  if (op === "swipe") return `${label} ${value}`;
-  if (op === "move") return `${label} to ${value}`;
+  if (op === "swipe" || op === "adjust") return `${label} ${value}`;
+  if (op === "move" || op === "slide" || op === "pick") return `${label} to ${value}`;
   if (op === "eventually") label += ` within ${value} ms`;
   else if (value !== undefined) label += ` = ${JSON.stringify(value)}`;
   return label;
