@@ -66,7 +66,7 @@ struct Words {
 enum Usual {
     static let labelFont = Font.caption2, labelGap = (x: 4.0, y: 4.0), legendFont = Font.caption2, legendGap = 4.0
     static let barPart = 0.7, barTip = 2.0, behind = 4.0, noteGap = 4.0, tick = 4.0
-    static let titleGap = 7.67, besideGap = 8.0, numbers = 4, dates = 3.3
+    static let titleGap = 7.67, besideGap = 8.0, numbers = 4
     static let gridColor = Color.primary.opacity(0.13)
 }
 
@@ -276,7 +276,7 @@ enum Usual {
         var wanted: Int?, least = 0.0
         if case .automatic(let own, let count) = values.kind { (least, wanted) = (own, count.map { max($0 - 1, 1) }) }
         if scale.isDate {
-            var (step, calendar) = (DateStep.best(Date(timeIntervalSince1970: low), Date(timeIntervalSince1970: high), wanted.map(Double.init) ?? Usual.dates), words.calendar)
+            var (step, calendar) = (wanted.map { DateStep.best(Date(timeIntervalSince1970: low), Date(timeIntervalSince1970: high), Double($0)) } ?? .automatic(Date(timeIntervalSince1970: low), Date(timeIntervalSince1970: high)), words.calendar)
             if case .dates(let unit, let count, let own) = values.kind { (step, calendar) = (DateStep(unit, count), own ?? calendar) }
             let around = step.marks(around: Date(timeIntervalSince1970: low), Date(timeIntervalSince1970: high), calendar).map(\.timeIntervalSince1970)
             let ends = (rounds && values.roundsLow == true ? around.first! : low, rounds && values.roundsHigh == true ? around.last! : high)
@@ -380,9 +380,10 @@ enum Usual {
                     if isBehind, options.collision.kind != .disabled, place > plot.width - 1 { return nil }
                     frame.origin.y = row.isAfter ? plot.maxY + gap.y : plot.minY - gap.y - size.height
                 } else {
-                    let gap = scale.isNames ? -gap.x - size.width : gap.x + row.ticks
-                    frame.origin.x = row.isAfter ? plot.maxX + gap : plot.minX - gap - size.width
-                    frame.origin.y = plot.minY + place - size.height * (options.anchor?.y ?? 0.5)
+                    // Recorded: names stand inside the plot at its left, on the line above their band.
+                    let isOnLine = scale.isNames && part.isCentered != true, gap = gap.x + row.ticks
+                    frame.origin.x = scale.isNames ? plot.minX + gap : row.isAfter ? plot.maxX + gap : plot.minX - gap - size.width
+                    frame.origin.y = plot.minY + place - (isOnLine ? scale.band / 2 : 0) - size.height * (options.anchor?.y ?? 0.5)
                 }
                 frame = frame.offsetBy(dx: part.moved.width, dy: part.moved.height)
                 if options.collision.kind != .disabled, let last, last.intersects(frame.insetBy(dx: isX ? -(options.collision.spacing ?? 2) : 0, dy: 0)) { return nil }
