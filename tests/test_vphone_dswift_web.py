@@ -681,27 +681,6 @@ class RealEngine(WebEngine):
         self.assertIn("vphone: NWPathMonitor", log)
         self.assertIn("vphone: mail is not available", log)
 
-    def test_reachability_requires_an_explicit_local_path_and_answers(self):
-        checks, answers = self.work / "checks.json", self.work / "answers.json"
-        answers.write_text(json.dumps({"GET https://feed.example/news": {"text": "Headlines"}}))
-        app = FIXTURE / "LocalPath.swift"
-
-        def check(expect, *args):
-            checks.write_text(json.dumps({"feed": [["expect", expect]]}))
-            return self.report(app, "--checks", checks, *args)
-
-        with mock.patch.dict(os.environ):
-            os.environ.pop("VPHONE_WEB_REACHABILITY", None)
-            check("Offline", "--responses", answers)
-            os.environ["VPHONE_WEB_REACHABILITY"] = "local"
-            check("Offline")
-            report = check("Headlines", "--responses", answers)
-            for call in ("SCNetworkReachability", "NWPathMonitor"):
-                self.assertIn(f"{call}: simulated path to local replies only", report["reached"])
-            answers.write_text(json.dumps({"GET https://feed.example/other": {"text": "Other"}}))
-            missing = check("No stories", "--responses", answers)
-            self.assertEqual(missing["unanswered"], ["GET https://feed.example/news"])
-
     def test_photos_from_local_answers(self):
         from test_vphone_dswift_uikit import png
 
@@ -725,6 +704,27 @@ class RealEngine(WebEngine):
 
         self.assertEqual(sizes(folder / "000.svg"), [("5", "7")])
         self.assertCountEqual(sizes(folder / "004.svg"), [("5", "7"), ("9", "4")])
+
+    def test_reachability_requires_an_explicit_local_path_and_answers(self):
+        checks, answers = self.work / "checks.json", self.work / "answers.json"
+        answers.write_text(json.dumps({"GET https://feed.example/news": {"text": "Headlines"}}))
+        app = FIXTURE / "LocalPath.swift"
+
+        def check(expect, *args):
+            checks.write_text(json.dumps({"feed": [["expect", expect]]}))
+            return self.report(app, "--checks", checks, *args)
+
+        with mock.patch.dict(os.environ):
+            os.environ.pop("VPHONE_WEB_REACHABILITY", None)
+            check("Offline", "--responses", answers)
+            os.environ["VPHONE_WEB_REACHABILITY"] = "local"
+            check("Offline")
+            report = check("Headlines", "--responses", answers)
+            for call in ("SCNetworkReachability", "NWPathMonitor"):
+                self.assertIn(f"{call}: simulated path to local replies only", report["reached"])
+            answers.write_text(json.dumps({"GET https://feed.example/other": {"text": "Other"}}))
+            missing = check("No stories", "--responses", answers)
+            self.assertEqual(missing["unanswered"], ["GET https://feed.example/news"])
 
     def test_url_session_uses_the_same_local_answers(self):
         folder = EXAMPLES / "Ferries"
