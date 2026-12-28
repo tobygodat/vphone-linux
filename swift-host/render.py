@@ -457,6 +457,7 @@ def background(node, key, palette, x, y, width, h):
 
 def printable(label):
     if not label.isprintable():
+        label = label.replace("\r", "")
         label = "".join(c if c.isprintable() or c in "\u00a0\u202f" else "\ufffd" for c in label)
     return escape(label)
 
@@ -785,22 +786,24 @@ def draw(node, x, y, width, emit, phone=False, margin=0):
             emit("</g>")
 
 
-def leaves(tree, disabled=False):
-    """Every text and control with whether it is disabled, in drawing order."""
+def leaves(tree, disabled=False, taps=False):
+    """Every text and control with whether it is disabled, in drawing order. A text that can be tapped counts as a button."""
     for node in tree:
         if node.get("hidden"):
             continue
         blocked = disabled or node.get("disabled", False)
-        for step in reversed(node.get("steps", ())):
+        steps, own = node.get("steps", []), taps or node.get("taps", False)
+        count = node.get("labelSteps", 0) if node.get("taps") else len(steps)
+        for index, step in reversed([*enumerate(steps)]):
             if step[0] == "behind":
-                yield from leaves(step[2], blocked)
+                yield from leaves(step[2], blocked, own if index < count else taps)
         if "children" in node:
-            yield from leaves(node["children"], blocked)
+            yield from leaves(node["children"], blocked, own)
         elif "title" in node:
-            yield node, blocked
-        for step in node.get("steps", ()):
+            yield {**node, "kind": "button"} if own and node["kind"] == "text" else node, blocked
+        for index, step in enumerate(steps):
             if step[0] == "front":
-                yield from leaves(step[2], blocked)
+                yield from leaves(step[2], blocked, own if index < count else taps)
 
 
 def render(tree, *, phone=False):

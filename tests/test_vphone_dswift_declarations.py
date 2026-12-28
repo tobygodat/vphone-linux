@@ -130,8 +130,8 @@ struct Screen: View {
         field, button, _ = trace["frames"][-1]["tree"]
         self.assertEqual(field["textFieldStyle"], "roundedBorder")
         self.assertEqual(field["autocapitalization"], "none")
-        self.assertEqual(field["maxWidth"], 240)
-        self.assertEqual(button["maxWidth"], "infinity")
+        self.assertEqual([step[3] for step in field["steps"] if step[0] == "limits"], [240])
+        self.assertEqual([step[3] for step in button["steps"] if step[0] == "limits"], ["infinity"])
 
 
 if __name__ == "__main__":

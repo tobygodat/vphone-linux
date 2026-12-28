@@ -354,10 +354,10 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbols draw as [open stand-in icons](icons/README.md), not Apple's. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
 | [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`](#lists-and-forms) | No selection, `EditButton` or full swipe. |
 | [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. `ForEach` picker options. |
-| `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | Order counts only on [ordered screens](#layers-frames-and-shapes). |
+| `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images or custom fonts. |
 | [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and `UIHostingController` in a window. No UIKit views or representables. |
-| Semantic tree and 390-unit-wide SVG | Approximate fonts, colors, single-line text, spacing, and vertical sizing. Horizontal spacers share spare width. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
+| Semantic tree and 390-unit-wide SVG | Text in [Inter](font/README.md), at widths close to an iPhone's. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
 To see how much of the SwiftUI in 131 real apps this covers and what to add next, run [`./swift-host/coverage/run --docker`](coverage/README.md).
 
@@ -367,11 +367,9 @@ Unsupported APIs normally fail at compile time. No frames between animated state
 
 Run `./swift-host/preview swift-host/examples/Rally.swift`. Tap **Bay +1**, then **Moss +1**. The score goes from 0 : 0 to 0 : 1 to 1 : 1. The court and the serving team's button turn blue, then green.
 
-`ZStack` accepts a `Color` or `LinearGradient` followed by one foreground view, such as a `VStack`. The host centers the foreground over the background. A root stack fills the canvas. A nested stack takes its foreground's measured height. `edgesIgnoringSafeArea(.all)` needs no extra space on this canvas. Other edges make the screen an ordered one.
+`edgesIgnoringSafeArea(.all)` lets a background fill the canvas. A gradient mixes its colors as Apple does, with stops or without.
 
-For a gradient, use `LinearGradient(gradient: Gradient(colors: [.indigo, .black]), startPoint: .top, endPoint: .bottom)`. With two distinct named points at the corners, edge midpoints or center, the host distributes 2–16 colors evenly. A gradient with custom stops, other points or one color makes the screen an [ordered one](#layers-frames-and-shapes), which mixes the colors as Apple does. This simpler drawing mixes them in RGB.
-
-`trace.json` stores the stack's `background` on an `overlay` node. A button with a colored label uses `labelBackground` for the padded tap target. The SVG accepts `.background(color, in: RoundedRectangle(cornerRadius: 14))` and `.border(color, width: 1)`. It approximates `.background(color.cornerRadius(14).shadow(radius: 6))` with a rounded rectangle and a shadow capped at 16 units. Text checks don't assert colors.
+`trace.json` stores what modifiers do as `steps` on each node, in the order you wrote them. The padded area of a button with a colored label is its tap target. Text checks don't assert colors.
 
 ### Layers, frames and shapes
 
@@ -383,23 +381,9 @@ ZStack(alignment: .bottomTrailing) {
 }
 ```
 
-A screen that uses any of these is an *ordered* screen, with `"ordered": true` on its root nodes in `trace.json`:
+[layout.py](layout.py) places every screen by SwiftUI's rules: each view gets a proposed size, answers with its own, and modifiers apply in the order you wrote them. In Phone layout, frames match those recorded on an iPhone 17 Pro with iOS 27.2 to within a point. [Text](font/README.md) is measured with the open font Inter, corrected toward iOS: most labels up to 22 points are within a point too, and large titles are often a little further off. `tests/fixtures/layout` has the recorded apps. `tests/fixtures/lists` has those for [lists](#lists-and-forms). Navigation bars and controls were not compared.
 
-- a `ZStack`, other than one centered view over a color or gradient
-- a shape, color or gradient used as a view
-- `.background` with a shape or view
-- `.frame` with an alignment, a minimum, an ideal size or a maximum other than a full width
-- `.aspectRatio` or `.fixedSize` on anything but an asset image
-- `.resizable()` without a width and height
-- `.layoutPriority`
-- `.ignoresSafeArea`, or `HStack(alignment:)` with an alignment other than the center
-- a `List`, `Form` or `Section`
-- `Spacer(minLength:)`
-- a `ScrollView`
-
-[layout.py](layout.py) places the whole of such a screen by SwiftUI's rules: each view gets a proposed size, answers with its own, and modifiers apply in the order you wrote them. In Phone layout, frames match those recorded on an iPhone 17 Pro with iOS 27.2 to within a point. [Text](font/README.md) is measured with the open font Inter, corrected toward iOS: most labels up to 22 points are within a point too, and large titles are often a little further off. `tests/fixtures/layout` has the recorded apps. `tests/fixtures/lists` has those for [lists](#lists-and-forms). Navigation bars and controls were not compared.
-
-Other screens keep the simpler drawing described in the rest of this file.
+Runs saved by older versions of the host may hold screens without `"ordered": true`. They keep their simpler drawing.
 
 A background's controls and texts come before those of the view in front of it, in `trace.json` and in checks. A check can tap a control that another view covers. Materials are flat translucent colors without blur. `firstTextBaseline` aligns bottoms.
 
@@ -414,7 +398,7 @@ Circle().trim(from: 0, to: 0.7)
     .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
 ```
 
-A screen with one of these is an [ordered screen](#layers-frames-and-shapes):
+These work:
 
 - **Effects:** `opacity`, `hidden`, `shadow`, `blur`, `offset`, `position`, `scaleEffect`, `rotationEffect`, `clipShape`, `clipped`, `mask`, `overlay`, `zIndex`
 - **Shapes:** `fill`, `stroke` and `strokeBorder` with any style or `StrokeStyle`, `trim`, `inset`, `UnevenRoundedRectangle`
@@ -439,7 +423,7 @@ VStack(alignment: .leading) {
 }
 ```
 
-A screen with one of these is an [ordered screen](#layers-frames-and-shapes). What Apple's recordings show, and the host does too:
+What Apple's recordings show, and the host does too:
 
 - The inner `lineLimit` and `multilineTextAlignment` win, and the views inside inherit them. `lineLimit(nil)` lifts a limit around it.
 - `lineLimit(3, reservesSpace: true)` keeps room for three lines, and `lineLimit(2...4)` for two.
@@ -556,7 +540,7 @@ A check deletes, moves and swipes these rows by any text or identifier in them:
 
 Rows, headers and footers have the frames recorded on iOS 27.2 for the `plain`, `inset`, `grouped`, `insetGrouped` and `sidebar` styles and for `Form`, to within a point, or two for text widths. Where a line of text only just fits, a row can have a line more or less than on Apple. These were compared too: `listRowInsets`, `listRowBackground`, `listSectionSpacing` and `headerProminence`. These follow Apple's documentation and were not compared: separators and their tints, `listRowSpacing`, `scrollContentBackground`, the side insets of `grouped` rows, the space between a footer and a header after it, and the look of swipe actions.
 
-A list makes its whole screen an [ordered one](#layers-frames-and-shapes), so modifiers count in the order you wrote them.
+Modifiers on rows and lists count [in the order you wrote them](#layers-frames-and-shapes).
 
 ### List rows and taps
 
@@ -566,7 +550,11 @@ Run `./swift-host/preview swift-host/examples/Mixer.swift`. Tap **Vocals**, then
 
 `.toolbar` puts items in the bars of the `NavigationStack` around it: see [tabs and tool bars](#tabs-and-tool-bars). **Without one, only `.bottomBar` items show**, at the bottom of the screen or tab, and `.keyboard` items while a field has the focus, as on iOS. A sheet needs its own stack. Earlier versions drew the other items above the content, so a check that taps one now fails and says why. Put the screen in a `NavigationStack`. The buttons run their Swift callbacks.
 
-The host treats a single `.onTapGesture { ... }` as one button action. Both this modifier and `Button` accept `Text`, `Image(systemName:)`, `Label(_:systemImage:)` or a flat `HStack` with at most one text and one image and optional spacers. Nested actions and empty or ambiguous labels fail the scenario.
+The labels of `Button`, `NavigationLink` and `Toggle` hold any views, except another control. Checks know such a control by its texts, joined with commas: `Button { } label: { VStack { Text("Top"); Text("under") } }` is `"Top, under"`, as in Apple's accessibility. `expect "under"` finds the text too. A label without any text or symbol has no title, so give the control an `accessibilityLabel` or an `accessibilityIdentifier`.
+
+`.onTapGesture { ... }` on a text, a symbol, or an `HStack` of one of each makes it one button. On any other view, its texts stay elements of their own, a tap on any of them runs the action, and controls inside keep their own actions. A button with a gesture on it runs only its own action, and of two gestures the inner one runs. Checks tap by name. A finger on iOS also hits a small button or tappable text about 12 points away before the view around it. Shapes need an `accessibilityIdentifier` to be tapped.
+
+`.buttonStyle` takes `.bordered`, `.borderedProminent`, `.plain`, `.borderless`, `.automatic` and your own `ButtonStyle` and `PrimitiveButtonStyle` types. They also apply to `NavigationLink`. `configuration.isPressed` is always false, because a check taps at once. With a `PrimitiveButtonStyle`, everything it shows is one button, as on Apple. `.controlSize` does not change buttons.
 
 An image alone goes by its symbol name in checks. With both text and an image, the text selects the button and the symbol name is its `value`. The recorder exposes the name as the button description and as a check in **Inspect**.
 
@@ -718,7 +706,7 @@ Button(action: { editing = false }) { Text("Finish") }
 
 The label becomes the control's visible title and updates after each action. `Toggle` requires one `Text`. `.fontWeight` draws all nine weights. As on iOS, the choice closest to the text wins, and it beats the weight of the font. `.fontWeight(nil)` and `.bold(false)` are choices too: they keep out a weight from around the text.
 
-Use `.frame(width:height:)` on text, fields, buttons and horizontal or vertical stacks. Supply one or both dimensions, each at most 100,000. Other views, zero sizes and alignments use the [ordered layout](#layers-frames-and-shapes). The frame includes plain padding. Widths can shrink to fit the screen. A fixed height reserves space but does not clip overflowing content.
+Use `.frame(width:height:)` on text, fields, buttons and horizontal or vertical stacks. Supply one or both dimensions, each at most 100,000. [Other views and alignments](#layers-frames-and-shapes) work too. The frame counts from the inside out, as on iOS: `.padding().frame(width: 100)` includes the padding. A fixed height reserves space but does not clip overflowing content.
 
 `navigationTitle` and `navigationBarTitle` (string or `Text`), `keyboardType`, and edge-specific `padding` appear in `trace.json` as `navigationTitle`, `keyboardType`, and `edgePadding`. Outside [navigation](#navigate-between-screens), titles remain metadata only. The host does not show a keyboard or filter input. Plain `.padding()` and `.padding(12)` still affect the SVG.
 
@@ -825,7 +813,7 @@ Run `python3 tests/test_vphone_dswift_controls.py -v` for control behavior and `
 
 Run `python3 -m unittest discover -s tests -p test_vphone_dswift_frames.py -v` for framed controls, gradients, bindings and replay.
 
-Run `python3 tests/test_vphone_dswift_layout.py -v` to compare ordered screens with frames recorded on iOS.
+Run `python3 tests/test_vphone_dswift_layout.py -v` to compare screens with frames recorded on iOS.
 
 Run `python3 tests/test_vphone_dswift_values.py -v` for colors, fonts, model bindings and Foundation names.
 

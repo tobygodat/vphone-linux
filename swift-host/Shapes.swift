@@ -141,7 +141,7 @@ public struct Rectangle: InsettableShape, Primitive, Outlined {
 public struct RoundedRectangle: InsettableShape, Primitive, Outlined {
     let radius: Double
     private var detail = ""
-    nonisolated public init(cornerRadius: Double, style: RoundedCornerStyle = .continuous) { radius = cornerRadius }
+    nonisolated public init(cornerRadius: Double, style: RoundedCornerStyle = .continuous) { radius = min(cornerRadius, 10_000) }
     nonisolated var outline: Outline { Outline(kind: .rounded, radius: radius, detail: detail) }
 
     fileprivate nonisolated init(corners width: Double, _ height: Double) {
