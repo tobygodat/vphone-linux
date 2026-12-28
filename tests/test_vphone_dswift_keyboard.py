@@ -103,6 +103,36 @@ struct Inside: View {
     }
 }
 
+struct Plain: View {
+    @State private var name = ""
+    @State private var amount = 9.9
+    @State private var secret = ""
+    @State private var notes = ""
+    @State private var reply = ""
+    @State private var shows = true
+    @State private var picture = 0
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if shows { TextField("Name", text: $name) }
+            TextField("Amount", value: $amount, format: .number.precision(.fractionLength(2)))
+            SecureField("Secret", text: $secret)
+            TextEditor(text: $notes).frame(height: 40).accessibilityLabel("Notes")
+            TextField("Named", text: $reply).focused($focused)
+            Button("Hide") { shows.toggle() }
+            Button("Release") { focused = false }
+            Button("Redraw") { picture += 1 }
+            Color.clear.frame(height: 40).overlay { TextField("Above", text: $name) }
+            Text("picture \(picture)")
+            Spacer()
+            Text("Foot").frame(height: 30)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { TextField("Reply", text: $reply).frame(height: 40) }
+        .onChange(of: focused) { print("focused \(focused)") }
+    }
+}
+
 struct Selects: View {
     var body: some View {
         VStack(spacing: 20) {
@@ -118,7 +148,7 @@ struct Selects: View {
 '''
 
 # Something that each view always shows, since a check has to expect something.
-ANY = {"Scrolls": "Foot", "Bar": "Unfocus", "Inside": "Field", "Selects": "Plain words"}
+ANY = {"Scrolls": "Foot", "Bar": "Unfocus", "Inside": "Field", "Plain": "Foot", "Selects": "Plain words"}
 
 
 class Keyboard(unittest.TestCase):
@@ -200,6 +230,25 @@ class Keyboard(unittest.TestCase):
 
     def test_the_app_reads_the_new_safe_area(self):
         self.run_view("Inside", ["expect", "room 778 under 34"], ["tap", "Field"], ["expect", "room 484 under 328"])
+
+    def test_a_tap_on_a_plain_field_opens_the_keyboard(self):
+        """Recorded in PlainFields and KeyboardPlaces: a button leaves it open, and another field takes it."""
+        def opened(*steps):
+            trees, log = self.run_view("Plain", *steps)
+            return [self.places(tree)["Foot"][1] < 546 for tree in trees], log
+        for name in ("Name", "Amount", "Secret", "Notes", "Above", "Reply"):
+            with self.subTest(name=name):
+                self.assertEqual(opened(["tap", name], ["tap", "Redraw"], ["enter", name, "5"])[0], [False, True, True, True])
+        self.assertEqual(opened(["tap", "Name"], ["tap", "Named"], ["tap", "Name"], ["tap", "Release"]),
+                         ([False, True, True, True, True], ["focused true", "focused false"]))
+        self.assertEqual(opened(["tap", "Name"], ["tap", "Hide"], ["tap", "Hide"])[0], [False, True, False, False])
+        self.assertEqual(opened(["tap", "Name"], ["submit", "Name"])[0], [False, True, False])
+        self.assertEqual(opened(["enter", "Name", "a"])[0], [False, False])
+
+    def test_a_plain_field_shows_what_is_typed_until_it_is_left(self):
+        """Recorded in FieldFormats."""
+        self.run_view("Plain", ["value", "Amount", "9.90"], ["tap", "Amount"], ["enter", "Amount", "50"], ["value", "Amount", "50"],
+                      ["tap", "Name"], ["value", "Amount", "50.00"], ["enter", "Amount", "7"], ["value", "Amount", "7.00"])
 
     def test_selectable_text_takes_a_long_press_and_passes_a_tap(self):
         names = ["Plain words", "Chosen words", "Inner words", "Button words"]

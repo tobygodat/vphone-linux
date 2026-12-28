@@ -659,22 +659,6 @@ public struct Toggle: View, Primitive {
     }
 }
 
-public struct TextField: View, Primitive {
-    private let node: () -> Node
-    init(node: @escaping () -> Node) { self.node = node }
-    public init(text: Binding<String>, label: () -> Text) {
-        self.init(label().title, text: text)
-    }
-    @_disfavoredOverload public init(_ title: some StringProtocol, text: Binding<String>) {
-        let title = String(title)
-        node = { Node(kind: "field", title: title, value: text.wrappedValue, enter: Reading.again(after: { text.wrappedValue = $0 })) }
-    }
-    init(_ title: String, shown: @escaping () -> String, submit: (() -> Void)? = nil, enter: @escaping (String) -> Void) {
-        node = { Node(kind: "field", title: title, value: shown(), enter: Reading.again(after: enter), extras: submit.map { NodeExtrasBox(NodeExtras(submit: $0)) }) }
-    }
-    public var body: Group { return Group { _ in [node()] } }
-}
-
 public struct VStack: View, Primitive {
     public let body: Group
     public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> Group) {

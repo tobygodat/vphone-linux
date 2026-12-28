@@ -450,7 +450,7 @@ private final class ViewRecord<V: View>: Record {
     var settleScheme: (@MainActor (ViewTree) -> Bool)?
     /// Set whenever the app says where the focus goes, also if it stays.
     var choseFocus = false
-    weak var focus: FieldFocus? {
+    var focus: FieldFocus? {
         didSet {
             choseFocus = true
             guard oldValue !== focus else { return }
@@ -829,15 +829,11 @@ private final class ViewRecord<V: View>: Record {
         defer { Host.buildingBody = false }
         place(root)
         if let settleScheme, settleScheme(self) { place(root) }
-        if let focus, !Self.contains(focus, in: root.nodes) {
+        if let focus, !root.nodes.contains(where: { $0.leaves().contains { $0.focus === focus } }) {
             self.focus = nil
             mark()
             place(root)
         }
-    }
-
-    private static func contains(_ field: FieldFocus, in nodes: [Node]) -> Bool {
-        nodes.contains { $0.focus === field || contains(field, in: $0.children ?? []) }
     }
 
     /// Brings a view up to date, or only repeats what it reported last time.

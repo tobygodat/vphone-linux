@@ -82,6 +82,7 @@ def item(node, disabled, sliders):
         "value": node.get("value"),
         "disabled": disabled,
         **({"ignored": True} if ignored else {}),
+        **({"typing": True} if node.get("keyboard") else {}),
         **({"fraction": node["fraction"]} if node["kind"] == "slider" else {}),
     }
 

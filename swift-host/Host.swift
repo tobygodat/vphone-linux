@@ -521,7 +521,7 @@ extension Node {
                     } else if op == "enter" || enabledOnly, let enter = control.enter {
                         enter(step[2])
                         // Leaving the field writes its text once more, as on Apple. A focused field is not left.
-                        if control.focus == nil {
+                        if control.focus?.isPlain != false, control.focus?.active != true {
                             tree = root.nodes
                             enter(step[2])
                         }
