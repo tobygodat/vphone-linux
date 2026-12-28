@@ -157,7 +157,10 @@ private final class Responses: @unchecked Sendable {
         return together[Int((mixed ^ (mixed >> 31)) % UInt64(together.count))]
     }
 
-    private func order(_ item: Waiting) -> (Int, Int, String) { (item.due, item.rank, item.name) }
+    /// Equal requests of a session follow the order in which the app made them. Foundation may start them in another.
+    private func order(_ item: Waiting) -> (Int, Int, String, Int) {
+        (item.due, item.rank, item.name, item.load.task?.taskIdentifier ?? 0)
+    }
 
     // MARK: Host
 
