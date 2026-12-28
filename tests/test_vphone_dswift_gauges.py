@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -91,6 +92,10 @@ class Gauges(unittest.TestCase):
                         # Our text is up to 3% wider than Apple's.
                         self.assertAlmostEqual(ours, recorded, delta=max(1, recorded * 0.03 if page is pages[6] else 0))
         svg = render(pages[7], phone=True)
+        # A gradient without a direction starts at the least value, at the lower left, and ends at the most.
+        ring = re.findall(r'<path d="M([\d.]+) [^"]*" fill="none" stroke="(#\w+)" stroke-width="6"', svg)
+        self.assertEqual([ring[0][1], ring[-1][1]], ["#34c759", "#ff383c"])
+        self.assertLess(float(ring[0][0]), float(ring[-1][0]))
         self.assertIn("linearGradient", svg)
         self.assertIn('fill="#ff383c"', svg)
 

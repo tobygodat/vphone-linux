@@ -79,10 +79,8 @@ class Ring(View):
                      f'stroke="{color}" stroke-width="{line}" stroke-linecap="{cap}"/>')
 
         if self.is_open:
-            stops = self.env.get("gaugeTint", {}).get("stops")
-            if stops and "from" not in self.env["gaugeTint"]:
-                # A gradient without a direction follows the ring.
-                shades = [[at, draw.color(name)] for at, name in stops]
+            if self.env.get("gaugeAlong"):
+                shades = [[at, draw.color(name)] for at, name in self.env["gaugeTint"]["stops"]]
                 for step in range(STEPS):
                     cap = "round" if step in (0, STEPS - 1) else "butt"
                     arc(START + SWEEP * step / STEPS, SWEEP / STEPS + (0.5 if step < STEPS - 1 else 0), paint.color_at(shades, step / (STEPS - 1)), cap)
@@ -104,8 +102,7 @@ class Ring(View):
 def tint(env, box, draw):
     if "gaugeTint" not in env:
         return draw.color(env.get("tint", "accentColor"))
-    style = env["gaugeTint"]
-    return draw.ink({"paint": {**style, **({"from": [0, 0.5], "to": [1, 0.5]} if "stops" in style and "from" not in style and style["kind"] == "linear" else {})}}, box)
+    return draw.ink({"paint": env["gaugeTint"]}, box)
 
 
 def gauge(node, env, build):

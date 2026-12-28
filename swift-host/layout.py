@@ -20,7 +20,7 @@ from render import (
 )
 
 INHERITED = ("font", "fontSize", "fontWeight", "fontDesign", "fontName", "italic", "bold", "foreground", "paint", "tint", "style", "disabled",
-             "progressStyle", "gaugeTint", "controlSize", "buttonShape", "buttonRadius", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
+             "progressStyle", "gaugeTint", "gaugeAlong", "controlSize", "buttonShape", "buttonRadius", "symbolMode", "symbolScale", "symbolVariant", *typeset.KEYS)
 SYMBOL_MODES = {"monochrome", "hierarchical", "palette", "multicolor"}
 SYMBOL_VARIANTS = {"none", "circle", "square", "rectangle", "fill", "slash"}
 REDACTED = "#0000002e"
@@ -2569,6 +2569,8 @@ def valid_node(node):
             good = node["kind"] == "progress" and value in gauges.STYLES and "fraction" in node
         elif key == "gaugeTint":
             good = paint.valid_paint(value, PHONE_COLORS)
+        elif key == "gaugeAlong":
+            good = type(value) is bool and (not value or "stops" in node.get("gaugeTint", {}))
         elif key == "fraction":
             good = node["kind"] in ("progress", "slider") and real(value, 0, 1)
         elif key == "labelSteps":

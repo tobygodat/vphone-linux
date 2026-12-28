@@ -111,9 +111,14 @@ extension View {
 
     /// The tint of gauges. Other controls take only a color, and leave any other style out.
     @_disfavoredOverload public func tint(_ style: some ShapeStyle) -> some View {
-        let paint = style._paint
+        // A gradient without a direction runs from the least value to the most, also around a ring.
+        let gradient = style as? Gradient
+        let paint = gradient.map { LinearGradient(gradient: $0, startPoint: .leading, endPoint: .trailing)._paint } ?? style._paint
         return modify {
-            if case .color(let color) = paint { $0.tint = $0.tint ?? color } else { $0.setText("gaugeTint", paint.json) }
+            if case .color(let color) = paint { $0.tint = $0.tint ?? color } else {
+                $0.setText("gaugeTint", paint.json)
+                $0.setText("gaugeAlong", "\(gradient != nil)")
+            }
         }
     }
 }
