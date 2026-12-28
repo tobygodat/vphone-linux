@@ -9,6 +9,7 @@ import math
 import os
 import plistlib
 import re
+import shutil
 import stat
 import struct
 from pathlib import Path
@@ -28,6 +29,7 @@ CODE = {
     ".swift", ".h", ".m", ".mm", ".c", ".cpp", ".metal", ".storyboard", ".xib", ".xcdatamodeld", ".xcdatamodel",
     ".entitlements", ".xcconfig", ".xcprivacy", ".mlmodel", ".intentdefinition",
 }
+MODELS = {".xcdatamodeld", ".xcdatamodel"}
 SYSTEM_COLORS = {
     **{f"system{name}Color": name.lower() for name in ("Blue", "Red", "Orange", "Green", "Purple", "Yellow", "Indigo", "Mint")},
     "labelColor": "primary", "secondaryLabelColor": "secondary", "darkTextColor": "black", "lightTextColor": "#ffffff99",
@@ -57,7 +59,7 @@ def entries_of(directory, prefix=""):
         if path.name.startswith("."):
             continue
         if path.is_dir():
-            if path.suffix == ".xcassets":
+            if path.suffix == ".xcassets" or path.suffix in MODELS:
                 yield path, path.name
             elif path.suffix not in CODE:
                 yield from entries_of(path, f"{path.name}/" if path.suffix == ".lproj" else prefix)
@@ -85,7 +87,7 @@ def collect(paths):
         path = path.resolve(strict=True)
         if not path.is_dir():
             found.append((path, path.name))
-        elif path.suffix == ".xcassets":
+        elif path.suffix == ".xcassets" or path.suffix in MODELS:
             found.append((path, path.name))
         elif path.suffix == ".bundle":
             found.extend(folder(path, path.name))
@@ -244,9 +246,10 @@ def symbol(name):
 
 
 class Catalogs:
-    def __init__(self, out, dark):
+    def __init__(self, out, dark, pdf=False):
         self.out = out
         self.dark = dark
+        self.pdf = pdf
         self.colors, self.images = {}, {}
         self.problems = {"color": {}, "image": {}}
 
@@ -335,16 +338,22 @@ class Catalogs:
         name = entry["filename"]
         if not isinstance(name, str) or not name or "/" in name or name in (".", "..") or min(name) < " ":
             raise ValueError(f"unsafe file name {name!r}")
-        single = "scale" not in entry
         template = data.get("properties", {}).get("template-rendering-intent") == "template"
-        return self.picture(read(directory / name, FILE_LIMIT), 1 if single else scale, template)
+        content = read(directory / name, FILE_LIMIT)
+        if self.pdf and content.startswith(b"%PDF-"):
+            return {"file": self.store(content, ".pdf"), "scale": scale, "template": template}
+        return self.picture(content, scale, template)
 
-    def picture(self, data, scale, template=False):
-        suffix, (width, height) = image_info(data)
+    def store(self, data, suffix):
         file = hashlib.sha256(data).hexdigest()[:24] + suffix
         store = self.out / "vphone-assets"
         store.mkdir(exist_ok=True)
         (store / file).write_bytes(data)
+        return file
+
+    def picture(self, data, scale, template=False):
+        suffix, (width, height) = image_info(data)
+        file = self.store(data, suffix)
         if suffix == ".svg":
             scale = 1
         return {"file": file, "width": width / scale, "height": height / scale, "template": template}
@@ -590,18 +599,24 @@ def save_fonts(bundle, names, wanted, sources):
     return skipped
 
 
-def compile_resources(entries, out, *, language="en", source="en", dark=None, info=None, fonts=None, sources=()):
+def compile_resources(entries, out, *, language="en", source="en", dark=None, info=None, fonts=None, sources=(), pdf=False):
     """Write out/bundle, the files beside the executable, and out/AssetSymbols.swift. Report what was left out.
     `fonts` names the font files that Info.plist lists. Without an Info.plist, every font file counts."""
     bundle = out / "bundle"
     bundle.mkdir(parents=True)
-    catalogs, strings = Catalogs(bundle, dark), Strings(language, source)
-    skipped, loose, seen, total = [], [], {}, 0
+    catalogs, strings = Catalogs(bundle, dark, pdf), Strings(language, source)
+    skipped, loose, seen, total, models = [], [], {}, 0, 0
     if len(entries) > COUNT_LIMIT:
         raise ValueError(f"More than {COUNT_LIMIT} resource files")
     for path, name in entries:
         if path.suffix == ".xcassets":
             catalogs.walk(path)
+            continue
+        if path.suffix in MODELS:
+            if any(part.is_symlink() for part in path.rglob("*")):
+                raise ValueError(f"symlink in resources: {path}")
+            shutil.copytree(path, out / "models" / path.name)
+            models += 1
             continue
         if name.split("/")[0] in OWN_FILES:
             raise ValueError(f"Rename the resource {name}. The host uses this name.")
@@ -648,6 +663,6 @@ def compile_resources(entries, out, *, language="en", source="en", dark=None, in
         (out / "AssetSymbols.swift").write_text(swift_symbols(catalogs, declared), encoding="utf-8")
     skipped += [f"{kind} {name}: {why}" for kind, found in problems.items() for name, why in found.items()]
     return {
-        "files": len(seen), "colors": len(catalogs.colors), "images": len(catalogs.images),
+        "files": len(seen), **({"models": models} if models else {}), "colors": len(catalogs.colors), "images": len(catalogs.images),
         "strings": strings.write(bundle), "skipped": skipped,
     }

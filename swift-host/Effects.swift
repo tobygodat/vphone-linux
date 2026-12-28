@@ -22,7 +22,7 @@ public struct Angle: Hashable, Comparable, Sendable {
 }
 
 extension View {
-    private func effect(_ name: String, _ values: [Double], _ more: String = "") -> Group {
+    func effect(_ name: String, _ values: [Double], _ more: String = "") -> Group {
         guard values.allSatisfy({ $0.isFinite && abs($0) <= 1_000_000 }) else {
             Host.unsupported = "Use finite numbers up to 1000000 in \(name)."
             return group

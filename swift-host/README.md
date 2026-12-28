@@ -249,7 +249,7 @@ Write a JSON object with a nonempty list of steps per scenario. Each scenario ne
 }
 ```
 
-- `tap` invokes a button, toggles a switch, follows a [link or Back](#navigate-between-screens), or calls a [single-tap handler](#list-rows-and-taps). `enter` replaces the whole text field value. Select a unique control by exact title, accessibility label or identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
+- `tap` invokes a button, toggles a switch, follows a [link or Back](#navigate-between-screens), or calls a [single-tap handler](#list-rows-and-taps). `enter` replaces the whole text field value. `["submit", "Name"]` presses Return in a field: every `onSubmit` around it runs, the innermost first, and the field then loses its focus unless an action set it. Select a unique control by exact title, accessibility label or identifier. A missing, ambiguous, disabled, or incompatible target fails the action.
 - An accessibility label adds a name and does not hide the title. `expect` and `absent` check visible text and labels, so an icon button labeled "Delete" passes both `["expect", "trash"]` and `["expect", "Delete"]`. On iOS, UI tests see only the label.
 - If an input and a disabled result share a placeholder, write `["enterEnabled", "$0", "80"]` in your JSON. This requires exactly one **enabled** match, and it must be a text field. A disabled container also disables its children. Plain `enter`, `tap`, and `value` still count disabled matches. The recorder uses `enterEnabled` for this case and `enter` for unique fields.
 - `["swipe", "Welcome", "left"]` turns a [page of a `TabView`](#tabs-and-tool-bars). `["swipe", "Night ferry", "left"]` shows a list row's trailing actions, and `"right"` its leading ones. Then tap one, such as `["tap", "Delete"]`. `["move", "Night ferry", "Harbor fog"]` drags a row to another row's place. See [Lists and forms](#lists-and-forms).
@@ -358,7 +358,7 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`ScrollView`, `ScrollViewReader`, `LazyVStack`, `LazyHStack`, `LazyVGrid`, `LazyHGrid`, `onAppear`, `onDisappear`](#scrolling-and-appearing) | No `scrollPosition`, pinned headers, paging or scroll gestures of your own. |
 | [`GeometryReader`, `GeometryProxy`, `coordinateSpace`, `onGeometryChange`](#read-a-views-size-and-position) | Phone layout, even when the picture uses the default layout. No anchors or 3D transforms. |
 | [`ZStack`, `frame`, `aspectRatio`, `fixedSize`, `background`, shapes, colors as views](#layers-frames-and-shapes) | Rectangle, plain and uneven rounded rectangle, circle, capsule, ellipse and [`Path`, shapes of your own and `Canvas`](#paths). No safe-area insets. |
-| [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `blur`, gradients, strokes](#effects-and-styles) | No blend modes, inner shadows or `compositingGroup`. |
+| [`overlay`, `shadow`, `opacity`, `clipShape`, `mask`, `offset`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `blur`, `saturation` and other color effects, `blendMode`, gradients, strokes](#effects-and-styles) | No inner shadows. |
 | [`NavigationStack`, `NavigationView`, `NavigationLink`, Back](#navigate-between-screens) | Destination views and closures. No path or value routing. |
 | Root and child `@State`, `$` projections, `@Binding`, `Binding(get:set:)` | Declare state directly on a view, not on the app. State lasts only within a scenario. |
 | `@StateObject`, `@ObservedObject`, `ObservableObject`, `@Published` | [Root and child models](#child-state), created when the view is installed. `$model.name` is a binding. A view [runs again](#what-redraws) when a model it observes changes. |
@@ -368,13 +368,15 @@ Each worker runs the suite serially under `$VPHONE_ARTIFACTS/swift-host`. The wr
 | [`lineLimit`, `multilineTextAlignment`, `minimumScaleFactor`, `lineSpacing`, `truncationMode`, `textCase`, `underline`, `kerning`, `Text + Text`](#text-and-progress) | `allowsTightening` has no effect. No text inside interpolations, dates or timers. |
 | [Markdown in string literals](#markdown-in-string-literals) | Bold, italic, code, strikethrough, links and entities. Links can't be opened. |
 | [`ProgressView`](#text-and-progress) | Bar and spinner. No movement, own styles or timer intervals. |
-| [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Partial: every change jumps to its final screen. No `matchedGeometryEffect`, `TimelineView`, keyframes or symbol effects. |
+| [`Animation`, `withAnimation`, `animation`, `transition`](#animation) | Checks that [`pump`](#animation) see the moments in between. Others go straight to the final screen. [`preview --live`](PREVIEW.md#watch-animations) plays them. No symbol effects. |
+| [`TimelineView`, `matchedGeometryEffect`, `KeyframeAnimator`, `PhaseAnimator`](#timelines-keyframes-and-phases) | They move with the clock of `pump`, and in `preview --live`. |
 | String `Text`, `Image(systemName:)`, `Button`, `Toggle`, `TextField`, `onTapGesture`, `disabled`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityElement` | Symbols draw as [open stand-in icons](icons/README.md), not Apple's. No gesture recognition, keyboard events, coordinate hit testing, or accessibility service. |
-| [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`, `EditButton`, `List(selection:)`](#lists-and-forms) | No full swipe. |
 | [`Slider`, `Stepper`, `DatePicker`, `ColorPicker`, `labelsHidden`](#sliders-steppers-and-pickers) | A check sets the value. No calendar or color panel opens. No `format:` or `CGColor` forms. |
-| [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. `Bool` focus. |
+| [`List`, `Form` and `Section` styles, row insets, separators, backgrounds, `onDelete`, `onMove`, `swipeActions`, `EditButton`, `List(selection:)`](#lists-and-forms) | No full swipe. |
+| [`Form`, `Section`, `Picker`, `@FocusState`, currency fields](#forms) | Whole-number percent and `Double` currency formats. |
 | `font`, `bold`, `foregroundStyle`, `foregroundColor`, `background`, `padding`, `cornerRadius`, `buttonStyle`, `tint` | They apply [in the order you wrote them](#layers-frames-and-shapes). |
 | [Color and image sets, strings, data files, fonts, `URLSession` types](RESOURCES.md) | One language per run. Requests stay offline, or get [answers from a file](RESOURCES.md#answer-requests-from-a-file). No PDF images. |
+| [`import CoreData`](#core-data) | Managed objects, relationships, predicates, `@FetchRequest` and classes from the model file. Stores live in memory. No migrations, undo or iCloud. |
 | [`UIColor`, `UIFont`, `UIImage`, `UIScreen`, `UIDevice`, `UIPasteboard`, haptics, opening URLs](UIKIT.md) | Values, services, app and scene delegates, and [common UIKit views](UIKIT.md#show-uikit-views-in-swiftui) through `UIViewRepresentable` and `UIViewControllerRepresentable`. |
 | Semantic tree and 390-unit-wide SVG | Text in [Inter](font/README.md), at widths close to an iPhone's. The [browser recorder](PREVIEW.md) and [offline replay](#inspect-a-finished-run-offline) also offer **Phone layout**. Assertions inspect the tree, not text clipping or pixels. |
 
@@ -419,7 +421,9 @@ Circle().trim(from: 0, to: 0.7)
 
 These work:
 
-- **Effects:** `opacity`, `hidden`, `shadow`, `blur`, `offset`, `position`, `scaleEffect`, `rotationEffect`, `clipShape`, `clipped`, `mask`, `overlay`, `zIndex`
+- **Effects:** `opacity`, `hidden`, `shadow`, `blur`, `offset`, `position`, `scaleEffect`, `rotationEffect`, `rotation3DEffect`, `clipShape`, `clipped`, `mask`, `overlay`, `zIndex`
+- **Color effects:** `colorMultiply`, `saturation`, `brightness`, `contrast`, `grayscale`, `hueRotation`, `colorInvert`
+- **Blending:** `blendMode` except `.plusDarker`, `.destinationOver` and `.destinationOut`, which stop the app with a message, and `compositingGroup`
 - **Shapes:** `fill`, `stroke` and `strokeBorder` with any style or `StrokeStyle`, `trim`, `inset`, `UnevenRoundedRectangle`
 - **Styles:** linear, radial, elliptical and angular gradients, `.tint`, `.tertiary` and fainter levels, `.primary` and `.secondary` over another style, `.red.shadow(.drop(radius: 4))`
 
@@ -431,7 +435,7 @@ The Phone layout agrees with 190 samples drawn by SwiftUI on iOS 27.2: every fif
 - An effect never changes layout. An `offset` view leaves its old place empty.
 - Checks can't see or tap a view with `opacity(0)` or `hidden()`. They can with any higher opacity, off the screen or scaled to nothing.
 
-An overlay's texts and controls come after those of the view below it. `Color.gradient` is a guess at Apple's shades. `.blur` on overlapping views blurs them as one picture, which is not checked against Apple. Neither is `opaque: true`, which keeps the edges solid.
+An overlay's texts and controls come after those of the view below it. `Color.gradient` is a guess at Apple's shades. The color effects are within 1 of 255 of Apple's colors at every sampled pixel of 23 recorded samples. `.rotation3DEffect` draws a view that is not parallel to the screen in up to 150 thin strips. Of 16 recorded samples, 7 have Apple's pixels and 9 differ only along edges, where the two colors are blended differently. `.blur` on overlapping views blurs them as one picture, which is not checked against Apple. Neither is `opaque: true`, which keeps the edges solid, nor what a `blendMode` mixes with when other effects are around it. `buttonBorderShape` changes bordered buttons. The size of a `.circle` and the corners of a plain `.roundedRectangle` are guesses.
 
 ### Paths
 
@@ -491,9 +495,40 @@ A cut text keeps its whole title, so `["expect", "..."]` needs all of it. `textC
 
 ### Animation
 
-**Nothing moves.** `withAnimation`, `.animation`, `.transition` and `$value.animation()` compile in their usual forms, and the next screen is the final one. There are no frames in between, so checks can't catch a view halfway. Durations, delays and curves have no effect. An animation with `repeatForever` is drawn in the state it moves to.
+Without `pump`, every change goes straight to its final screen, and a check costs what it did before. The closure after `completion:` runs after the action and the screen it leads to, even if nothing changed. With `repeatForever` it never runs. If each end starts another animation, the scenario fails.
 
-The closure after `completion:` runs after the action and the screen it leads to, even if nothing changed. Prints and state then match a recording from iOS 27.2. It doesn't wait for the duration, so work that your app times against an animation can come in another order than on iOS. If each end starts another animation, the scenario fails.
+**`["pump", 250]` moves a clock by 250 milliseconds and shows that moment.** The clock stands still otherwise, so every run gives the same picture. A change keeps its start if `pump` comes before any other action:
+
+```json
+[["tap", "Open"], ["pump", 250], ["expect", "25 %"], ["pump", 750], ["expect", "100 %"]]
+```
+
+The trace, the picture and the offline replay show the views where they are then. A number in a view that is `Animatable` counts up. Completions run when the clock reaches them, and `onDisappear` runs when a view has left. Any other action ends the animations first, except those with `repeatForever`. `pump` takes 0 to 60000. It works in checks and in `explore`, but not with `--live`, and it moves no other clock, such as that of `Task.sleep`.
+
+**What matches iOS 27.2:** the linear, ease, timing and spring curves; position, size, offset, padding, alignment, scale and rotation; views that change places; the usual transitions; a second change that interrupts the first; colors, opacity, trim, corners and line widths; and which animation applies. These follow recordings of animations that stand still part of the way. A `.spring`, `.smooth`, `.snappy` or `.bouncy` that interrupts another of them takes over its place and speed, up to 5 of 300 points from the recording. One that interrupts any other animation stops it and starts at rest from there, up to 6 points from it. As on iOS, a change without an animation doesn't stop what still moves, but shifts it.
+
+**What is not checked against Apple:** the picture of a text that changes, which fades from the old to the new here, and the cards of a list. `contentTransition` has no effect. A repeated animation starts each round without the one frame of pause that iOS adds. Springs end when a way of 50 points would.
+
+### Timelines, keyframes and phases
+
+These follow the clock of [`pump`](#animation). Without it:
+
+| View | What a check sees without `pump` |
+| --- | --- |
+| `TimelineView` | The first date of its schedule. `eventually` waits in real time, and the dates go on with it |
+| `KeyframeAnimator`, `keyframeAnimator` | The end of its keyframes after `trigger` changes. Without a trigger, the initial value |
+| `PhaseAnimator`, `phaseAnimator` | Its first phase. After `trigger` changes, one whole round has gone by |
+| `matchedGeometryEffect` | Views with `isSource: false` stand where their source does. Nothing moves |
+
+```json
+[["tap", "Shake"], ["pump", 200], ["expect", "angle 45"], ["tap", "Open"], ["pump", 125], ["expect", "Details"]]
+```
+
+`TimelineView` takes `.animation`, `.periodic`, `.everyMinute`, `.explicit` and schedules of your own. `.animation` gives 60 dates a second, or fewer with `minimumInterval`.
+
+**What matches iOS 27.2:** the values of linear, cubic, spring and move keyframes in `KeyframeTimeline`, to four decimals; where matched views are half way, and the views that follow them; and the order of phases. A `KeyframeAnimator` that starts again starts from its initial value, as there.
+
+**What differs:** the view inside an animator can be built more often than on iOS, which only shows if its body prints something. Whether the two views of a pair fade into each other just as here hasn't been compared.
 
 ### Read a view's size and position
 
@@ -517,6 +552,8 @@ The app uses the same Swift layout pass as [visible rows](#scrolling-and-appeari
 `Text("**Ferry** at 55&deg;")` shows "**Ferry** at 55°", as on iOS. So do the titles of buttons, toggles, links, sections, alerts and other controls, and text from the app's string tables. A `String` variable and `Text(verbatim:)` show every character as written, and so does a value in `\(...)`. Checks see the text without the marks: `["expect", "Ferry at 55°"]`.
 
 This follows a recording from iOS 27.2 for bold, italic, code, strikethrough, links, entities, lists (which stay as written) and values. The recording holds no styles, so those are checked only by text and width. Fields, pickers and navigation titles show their text without styles. A link has the accent color and does nothing when tapped. Of the named entities, the common ones of HTML 4 work; others, such as `&bigstar;`, stay as written. `&#9733;` always works.
+
+`Text` also takes an `AttributedString`, with the font, colors, underline, strikethrough, kerning and offset of each part. `AttributedString(markdown:)` reads the same inline Markdown. With the default `.full` syntax, headings, list items and paragraphs follow each other without a break, as `Text` shows them on iOS. A part's background color isn't drawn, and `NSAttributedString` isn't converted.
 
 ### Scrolling and appearing
 
@@ -655,7 +692,7 @@ The labels of `Button`, `NavigationLink` and `Toggle` hold any views, except ano
 
 `Menu` shows its items over the screen when a check taps it. Tapping an item runs its action and closes the menu; `["tap", "vphone.dismiss"]` closes it without a choice. A `Picker`, a `Toggle`, a `Section` and another `Menu` work inside. The chosen item has the value `selected`. Order, sizes and places are those recorded on iOS 27. With a `primaryAction`, a tap runs that and the items can't be reached, because checks have no long press. For the same reason, the items of `.contextMenu` never show.
 
-`Link` calls the nearest `openURL` action. Without one, a tap changes nothing on the screen, as when iOS leaves the app. `SecureField` works like `TextField`: the drawing shows dots, but **traces hold the text itself**, so don't put real passwords in checks. `TextEditor` has no title, so give it an `accessibilityLabel`. `TextField(axis: .vertical)` grows with its lines. `.onSubmit` never runs, because checks don't press Return. `.submitLabel`, `.autocorrectionDisabled`, `.textInputAutocapitalization`, `.textSelection`, `.scrollDismissesKeyboard` and `.contentShape` compile and change nothing. `.allowsHitTesting(false)` hides the controls inside from checks.
+`Link` calls the nearest `openURL` action. Without one, a tap changes nothing on the screen, as when iOS leaves the app. `SecureField` works like `TextField`: the drawing shows dots, but **traces hold the text itself**, so don't put real passwords in checks. `TextEditor` has no title, so give it an `accessibilityLabel`. `TextField(axis: .vertical)` grows with its lines. `.onSubmit` runs when a check presses Return with `["submit", "Name"]`. `.submitLabel`, `.autocorrectionDisabled`, `.textInputAutocapitalization`, `.textSelection`, `.scrollDismissesKeyboard` and `.contentShape` compile and change nothing. `.allowsHitTesting(false)` hides the controls inside from checks.
 
 `.searchable` puts a search field at the bottom of a navigation stack's screen. With the placement `.navigationBarDrawer`, it is under the title. Entering text in the field, which has the prompt as its title or `Search` without one, starts a search. Then the title goes away, a button named `close`, or `Close` with that placement, appears beside the field, and `isSearching` is true. The button and `dismissSearch` empty the text and end the search. As on iOS, nothing appears without a navigation stack. `.automatic` and `.navigationBarDrawer(displayMode: .always)` were recorded, outside a `TabView`. The other placements look like `.automatic`. On iOS the first screen can start with the small title; here it starts with the large one. Scopes, suggestions and tokens are unsupported.
 
@@ -671,13 +708,17 @@ Symbols draw as open icons that stand in for Apple's, which this project does no
 
 `Label` takes any views as its title and icon. `.labelStyle` sets `.titleAndIcon`, `.titleOnly`, `.iconOnly` or a `LabelStyle` of the app for all labels inside. With `.iconOnly`, checks find the label by its title and by its symbol name. As the label of a button, a `Label` still needs one text and at most one image.
 
-`TextField` also takes a `NumberFormatter` or `DateFormatter`. Text it can't read leaves the value as it was. The older `onEditingChanged` runs only when the value changes, and `onCommit` never runs, because a check types text but does not press Return. When iOS writes the value of a field with a formatter isn't recorded yet.
+`TextField` also takes a `NumberFormatter` or `DateFormatter`. Text it can't read leaves the value as it was. The older `onEditingChanged` runs only when the value changes, and `onCommit` when a check presses Return with `["submit", "Name"]`. When iOS writes the value of a field with a formatter isn't recorded yet.
 
 `Text(date, style: .date)` and `.time` follow the locale. `.relative`, `.offset` and `.timer` count from the moment the view is built and stand still afterwards. Their English words follow Apple's documentation, not a recording.
 
 `.toggleStyle` takes `.switch`, `SwitchToggleStyle(tint:)`, `.button` and your own `ToggleStyle`. The colors of `.button` are an estimate.
 
 `.accessibilityValue("3 of 5")` is checked with `["value", "Rating", "3 of 5"]`. A field, a switch and a picker keep the value they have. Checks see every view on the screen, so `.accessibilityHidden`, traits and accessibility actions change nothing.
+
+`ShareLink` draws its button. A tap opens no share sheet: check it with `["did", "share", "https://example.com"]`. It shares text and web addresses, not your own `Transferable` types. `requestReview` from the environment is checked with `["did", "review", "request"]`. The sizes and spacing of `ContentUnavailableView` are estimated from Apple's look.
+
+`.onChange`, `.environment` and `.environmentObject` also work on a `WindowGroup`. `.scrollIndicators`, `.scrollBounceBehavior`, `.scrollDisabled` and `.onHover` compile and change nothing, because nothing scrolls and an iPhone has no pointer. Neither do `.formStyle(.grouped)`, which an iPhone uses anyway, and `.accessibilityAdjustableAction`.
 
 `.sensoryFeedback` is checked like a UIKit haptic, with `["did", "haptic", "notification success"]`. `.increase`, `.decrease`, `.start`, `.stop`, `.alignment` and `.levelChange` play nothing on an iPhone, so they leave no entry.
 
@@ -742,6 +783,25 @@ These follow [recordings of Apple's simulator](conformance/README.md):
 
 **`.task` runs in plain checks, but clocks don't.** After each step the host lets tasks run until they all wait for something. `Task.sleep` and other timers then need [`eventually`](#check-your-own-code). A `Task { ... }` started by a button also waits for `eventually`, unless a `.task` is still running. A task is cancelled when its view goes away or its `id` changes.
 
+### Core Data
+
+An app that imports `CoreData` gets managed objects, contexts, stores, predicates and `@FetchRequest`. Other apps don't compile or link any of it.
+
+- **Models:** an `.xcodeproj` brings its `.xcdatamodeld` along. Without a project, pass it with `--resources Shop.xcdatamodeld`. The host generates the same classes as Xcode, unless the entity's codegen is off. `@NSManaged` properties in your own classes work too. A model built in code needs no file.
+- **Stores last as long as the process**, whatever their type or URL, so each scenario starts with an empty one.
+- `@FetchRequest`, `@SectionedFetchRequest` and `FetchedResults` follow every change in the context. An action still sees the results from before its own change, so `items.count` right after an insert is the old count.
+- Saving, `rollback`, delete rules, inverse relationships and the order of the change notifications follow a [recording of iOS](https://github.com/tobygodat/swiftui-reference/blob/main/recordings/CoreDataStack.main.json).
+
+These differ from iOS:
+
+- `perform` and `performBackgroundTask` run their block at once, on the calling thread.
+- A fetched object already holds its values, so `isFault` is false until you refresh it.
+- Merge policies are recorded but have no effect. The values being saved win, and uniqueness constraints are not enforced.
+- A model built in code has to name its classes with `NSStringFromClass(Item.self)`. With `"Item"` or an `@objc` name, `Item(context:)` stops the app.
+- There are no migrations between launches, no undo manager and no iCloud sync. `NSPersistentCloudKitContainer` keeps its data in memory.
+
+The code in [`CoreData`](CoreData) is adapted from [SwiftUIWeb](https://github.com/iamcgn/swiftui-web), which the [web engine](#run-apps-the-default-host-cant-compile) also uses. See its [license and our changes](notices/SwiftUIWeb.txt).
+
 ### Sheets, alerts and dialogs
 
 `.sheet`, `.fullScreenCover` and `.popover` (a sheet, as on an iPhone), `.alert` and `.confirmationDialog` in their current and older forms, `Alert` and `ActionSheet`. **Only the top screen takes part in actions and checks**, so `["absent", "Open"]` holds while a sheet covers **Open**. The drawing still shows what is behind it.
@@ -779,7 +839,7 @@ Apps that `import Combine` build unchanged against [an independent module](Combi
 
 `Date()`, `Task.sleep` and `asyncAfter` keep using the real clock.
 
-As on Apple platforms, `import SwiftUI` or `import Foundation` is enough for `ObservableObject` and `@Published`. Every other Combine name needs `import Combine`. Apps that use neither Combine nor `.onReceive` compile only its small core. An app that uses `dataTaskPublisher` also gets `FoundationNetworking`. Its [requests stay offline](RESOURCES.md#requests-stay-offline) and finish with a `URLError`, unless `--responses` answers them.
+As on Apple platforms, `import SwiftUI` or `import Foundation` is enough for `ObservableObject`, `@Published` and `@Observable`. Every other Combine name needs `import Combine`. Apps that use neither Combine nor `.onReceive` compile only its small core. An app that uses `dataTaskPublisher` also gets `FoundationNetworking`. Its [requests stay offline](RESOURCES.md#requests-stay-offline) and finish with a `URLError`, unless `--responses` answers them.
 
 The order of values, completions, requests and cancellations matches recordings from an iPhone simulator in [swiftui-reference](https://github.com/tobygodat/swiftui-reference/tree/main/recordings): `CombineOrder`, `CombineEdges` and `CombineEdges2` for about 40 operators, `CombineTiming` for the timing operators, and `ReceiveOrder` and `ReceiveLoops` for `.onReceive`. These differences are known. Some internal type names in `print()` output are shorter here, and the module sends nothing for a request of zero values, where Apple stops the app. After a redraw, a finished publisher is also heard again in child views that Apple would not have rebuilt.
 
@@ -815,6 +875,8 @@ struct Bill: View {
 
 `["enter", "Bill", "80"]` focuses the field, updates `amount` and shows **Done**. `["tap", "Bill"]` only focuses it. The field keeps the text you entered until focus moves or `amount` changes elsewhere, then shows the formatted value. Input that isn't one complete number or currency amount, such as `80x`, stays visible as a draft and leaves `amount` alone. Without `.focused`, the field reformats after each `enter`, so paste the whole amount in the recorder. Pushing a screen or removing the field clears its focus. Clicking a field in the recorder does not run a focus action until you type. The recorder joins consecutive edits into one `enter`, so typing `80` and then `80x` replays only `80x` against the earlier amount. `--live` keeps both edits.
 
+One `@FocusState` can name several fields: `@FocusState var focus: Field?` with `.focused($focus, equals: .name)` on each. Setting it moves the focus, `nil` leaves the field, and a child view can take `$focus` as `@FocusState.Binding`. A value whose field is not on screen goes back to `nil`.
+
 A picker matches its selection to the option's `.tag`, or else to its `ForEach` ID. As in SwiftUI, a bare range uses zero-based positions instead: with `ForEach(2..<100)`, a selection of `2` picks the option for `4`. Add `id: \.self` to select by value. Each option needs one `Text`; a segment can also be one `Image`. Use the option's text with `tap`. If two visible options share a title, neither can be tapped.
 
 `.pickerStyle` also works on a view around several pickers, and the innermost one counts:
@@ -828,6 +890,8 @@ A picker matches its selection to the option's `.tag`, or else to its `ForEach` 
 | `.wheel`, and `.inline` elsewhere | The chosen option and up to three on each side. A tap chooses one. | `["value", "20%", "selected"]` |
 
 Places follow recordings of Apple's simulator. Text sizes, the width of a segmented picker that may choose its own, and wheel rows more than one away from the middle are estimates.
+
+`DateComponentsFormatter` takes its words from ICU, as Apple's does, in every language. Which zero units it drops, how it pads and that it cuts off instead of rounding are not checked against Apple yet. Without `collapsesLargestUnit`, `allowsFractionalUnits` and the "about" and "remaining" phrases, which do not compile.
 
 Formats without an explicit locale use `LC_ALL`, then `LC_MONETARY` for currency or `LC_NUMERIC` for percentages, then `LANG`. Set `LC_ALL=en_US.UTF-8` for repeatable US output on any worker, or pin the format with `.locale(...)`. `Locale.current` in your own code is still Linux Foundation's value, which ignores these variables.
 
@@ -910,7 +974,9 @@ For top-level `#Preview`, `swiftc` calls a [declaration macro plugin](preview_ma
 ./vphone swift --engine web Shop.xcodeproj --checks shop.json
 ```
 
-The first run downloads the toolchain and builds the engine, which takes several minutes. After that, a changed app of a few files takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
+The first run downloads the toolchain and builds the engine, which takes several minutes. Allow at least 4 GiB of memory for Docker. The build runs one compiler job per 4 GiB, up to the available CPU count. If the compiler runs out of memory, increase Docker’s memory limit and retry.
+
+After that, a changed app of a few files takes about two seconds. You get the same `report.json`, numbered SVG screens, `trace.json` and exit codes as the default host. The report also names the engine. Dates, numbers and currency use US formats.
 
 For system symbols the engine keeps its own drawings first, then uses the default host's [open icons and recorded frames](icons/README.md). A SwiftUI image with no drawing shows a plate with the name, listed in `symbols_without_icon`. A name recorded as absent on iOS gets no frame and is listed in `symbols_missing_on_ios`.
 
