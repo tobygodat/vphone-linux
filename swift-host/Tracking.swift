@@ -30,6 +30,16 @@ enum MainThread {
     static var record: Record?
     static var part = Part.body
 
+    /// For a field or toggle, which reads its value again after a check changed it. The value may be a property that tells
+    /// nobody of its changes, such as one of a model without `@Published`. The view's body doesn't run for it, as on iOS.
+    static func again<T>(after write: @escaping (T) -> Void) -> (T) -> Void {
+        guard let reader = record?.reader(for: part) else { return write }
+        return {
+            write($0)
+            Changes.shared.add(reader)
+        }
+    }
+
     /// Runs app code and notes the @Observable properties it reads. A body needs this once, around all of it.
     static func track<T>(_ code: () -> T) -> T {
         #if VPHONE_OBSERVATION
